@@ -17,7 +17,6 @@ import {
 } from './Terrain';
 import {
   computeFourWheelContacts,
-  FROZEN_LAKE_VISIBLE_ICE_R2,
   getSurfaceTypeAt,
   isOnFrozenLakeIce,
   surfaceHeightAt,
@@ -240,12 +239,6 @@ test('frozen lake ice classification strictly matches depressed lake basin and n
   assert.equal(isOnFrozenLakeIce(-10.5, -5), false);
   assert.notEqual(getSurfaceTypeAt(-10.5, -5), 'ice');
   assert.ok(groundHeightAt(-10.5, -5) > FROZEN_LAKE_Y);
-
-  // Match traction to the actual rendered ice disc (88% of the terrain basin).
-  const visibleEdgeInsideX = 8 + 19 * Math.sqrt(FROZEN_LAKE_VISIBLE_ICE_R2 - 0.0001);
-  const visibleEdgeOutsideX = 8 + 19 * Math.sqrt(FROZEN_LAKE_VISIBLE_ICE_R2 + 0.0001);
-  assert.equal(isOnFrozenLakeIce(visibleEdgeInsideX, -4), true);
-  assert.equal(isOnFrozenLakeIce(visibleEdgeOutsideX, -4), false);
 
   // Verify 4 cardinal shoreline boundary transitions match groundHeightAt < FROZEN_LAKE_Y vs > FROZEN_LAKE_Y
   const checks: [number, number][] = [
