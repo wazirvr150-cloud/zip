@@ -172,9 +172,15 @@ export default function SnowWorld({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, qualityRef.current === 'low' ? 1.25 : 2)
-    );
+    const getRenderPixelRatio = (renderQuality: GraphicsQuality) =>
+      isSoftwareGl
+        ? 1
+        : Math.min(
+            window.devicePixelRatio || 1,
+            renderQuality === 'high' ? 2 : renderQuality === 'medium' ? 1.5 : 1
+          );
+
+    renderer.setPixelRatio(getRenderPixelRatio(qualityRef.current));
     renderer.shadowMap.enabled = !isSoftwareGl && qualityRef.current !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(initW, initH);
@@ -244,6 +250,10 @@ export default function SnowWorld({
         composer = null;
       }
     }
+
+    const renderFrame = () => {
+      renderFrame();
+    };
 
     let vehicleState: VehicleState = createInitialVehicleState();
     const keyInput: VehicleInputState = {
@@ -440,11 +450,13 @@ export default function SnowWorld({
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      composer?.setSize(w, h);
-      bloomPass?.resolution.set(Math.floor(w / 2), Math.floor(h / 2));
+      if (composer && !isSoftwareGl && qualityRef.current !== 'low') {
+        composer.setSize(w, h);
+      } else {
+        renderer.setSize(w, h);
+      }
       if (modeRef.current === 'playing' || modeRef.current === 'intro' || modeRef.current === 'panel') {
-        renderer.render(scene, camera);
+        renderFrame();
       }
     };
 
@@ -534,11 +546,16 @@ export default function SnowWorld({
         lastAppliedQuality = qualityRef.current;
         env.setQuality(lastAppliedQuality, isSoftwareGl);
         snow.setQuality(lastAppliedQuality);
-        renderer.setPixelRatio(
-          isSoftwareGl
-            ? 1
-            : Math.min(window.devicePixelRatio || 1, lastAppliedQuality === 'low' ? 1.25 : 2)
-        );
+        const nextPixelRatio = getRenderPixelRatio(lastAppliedQuality);
+        const width = container.clientWidth || window.innerWidth;
+        const height = container.clientHeight || window.innerHeight;
+        if (composer && !isSoftwareGl && lastAppliedQuality !== 'low') {
+          composer.setPixelRatio(nextPixelRatio);
+        } else {
+          renderer.setPixelRatio(nextPixelRatio);
+          renderer.setSize(width, height);
+        }
+        renderer.shadowMap.needsUpdate = !isSoftwareGl && lastAppliedQuality !== 'low';
         if (ssaoPass) ssaoPass.enabled = lastAppliedQuality === 'high';
         if (bloomPass) bloomPass.enabled = lastAppliedQuality !== 'low';
       }
