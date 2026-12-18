@@ -206,7 +206,15 @@ export default function ProjectsPanel({ onVisitHobbies }: { onVisitHobbies?: () 
           ))}
         </div>
 
-        <ExhibitionVisualPreview project={active} />
+        <div className="space-y-2">
+          <p className="text-[11px] uppercase tracking-[0.14em] text-[#8B8F96]">
+            Interface concept preview
+          </p>
+          <ExhibitionVisualPreview project={active} />
+          <p className="text-xs text-[#8B8F96]">
+            Illustrative feature layout, not a live product screenshot. Use the live project and source links above to inspect the actual build.
+          </p>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="p-5 rounded-xl bg-[#0D1016] border border-[#F4F1EA]/10 space-y-3">
