@@ -12,8 +12,6 @@ export const MAIN_ROAD_HALF_WIDTH = 3.85;
 export const SPUR_ROAD_HALF_WIDTH = 3.25;
 export const ROAD_DECK_OFFSET = 0.11;
 
-// The rendered ice disc is inset to 88% of the terrain basin radii.
-export const FROZEN_LAKE_VISIBLE_ICE_R2 = FROZEN_LAKE_ICE_R2 * 0.88 * 0.88;
 
 // Main scenic winter highway connecting Spawn + 7 outer destinations
 export const MAIN_LOOP_POINTS: [number, number][] = [
