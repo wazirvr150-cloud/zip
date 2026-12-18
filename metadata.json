@@ -1,0 +1,6 @@
+{
+  "name": "Akuri Venkata Surya Varun — Interactive 3D Snow-World Portfolio",
+  "description": "An interactive 3D winter world portfolio where visitors drive a custom exploration vehicle across six destinations to discover the work, projects, skills, and story of Akuri Venkata Surya Varun.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
