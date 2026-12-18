@@ -12,7 +12,6 @@ export const MAIN_ROAD_HALF_WIDTH = 3.85;
 export const SPUR_ROAD_HALF_WIDTH = 3.25;
 export const ROAD_DECK_OFFSET = 0.11;
 
-
 // Main scenic winter highway connecting Spawn + 7 outer destinations
 export const MAIN_LOOP_POINTS: [number, number][] = [
   [0, 42], // Spawn
@@ -168,10 +167,7 @@ export function getRoadProximity(x: number, z: number): RoadProximityInfo {
 }
 
 export function isOnFrozenLakeIce(x: number, z: number): boolean {
-  // The visible ice disc is inset to 88% of the lake radii. Keep physics and
-  // traction inside that same footprint so the snowy shoreline never behaves like ice.
-  const visibleIceRadiusSq = FROZEN_LAKE_ICE_R2 * 0.88 * 0.88;
-  return getFrozenLakeNormalizedRadiusSq(x, z) <= visibleIceRadiusSq && groundHeightAt(x, z) < FROZEN_LAKE_Y;
+  return getFrozenLakeNormalizedRadiusSq(x, z) <= FROZEN_LAKE_ICE_R2;
 }
 
 export function getSurfaceTypeAt(x: number, z: number): DrivingSurface {
