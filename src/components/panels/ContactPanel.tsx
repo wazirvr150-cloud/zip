@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react';
-import { CheckCircle2, ExternalLink, Github, Linkedin, Mail, Phone, Send } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, CheckCircle2, Copy, ExternalLink, Github, Linkedin, Mail, Phone, Send } from 'lucide-react';
 import { PORTFOLIO_PROFILE, PROJECT_EXHIBITIONS } from '../../data/portfolioData';
+
+type DeliveryStatus = 'delivered' | 'unconfigured_fallback';
 
 interface SubmitReceipt {
   id: string;
   receivedAt: string;
+  deliveryStatus: DeliveryStatus;
   name: string;
   email: string;
   topic: string;
@@ -19,10 +22,29 @@ export default function ContactPanel() {
   const [topic, setTopic] = useState('Internship Opportunity');
   const [message, setMessage] = useState('');
 
+  const [deliveryConfigured, setDeliveryConfigured] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<SubmitReceipt | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/contact/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.deliveryConfigured === 'boolean') {
+          setDeliveryConfigured(data.deliveryConfigured);
+        }
+      })
+      .catch(() => {
+        if (active) setDeliveryConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const validateClient = () => {
     const errs: Record<string, string> = {};
@@ -66,6 +88,8 @@ export default function ContactPanel() {
       setReceipt({
         id: data.id,
         receivedAt: data.receivedAt,
+        deliveryStatus:
+          data.deliveryStatus === 'delivered' ? 'delivered' : 'unconfigured_fallback',
         name: name.trim(),
         email: email.trim(),
         topic,
@@ -75,8 +99,9 @@ export default function ContactPanel() {
       setEmail('');
       setMessage('');
       setFieldErrors({});
+      setCopied(false);
     } catch {
-      setErrorMsg('Network error submitting inquiry. You can also send directly via email below.');
+      setErrorMsg('Network error submitting inquiry. You can send directly via email below.');
     } finally {
       setSubmitting(false);
     }
@@ -88,6 +113,17 @@ export default function ContactPanel() {
       `Name: ${r.name}\nEmail: ${r.email}\nTopic: ${r.topic}\nReference: ${r.id}\n\n${r.message}`
     );
     return `mailto:${contact.email}?subject=${subject}&body=${body}`;
+  };
+
+  const handleCopyReceipt = async (r: SubmitReceipt) => {
+    const text = `To: ${contact.email}\nSubject: [Portfolio ${r.topic}] from ${r.name} (${r.id})\n\nName: ${r.name}\nEmail: ${r.email}\nTopic: ${r.topic}\n\n${r.message}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // Clipboard blocked in restricted contexts
+    }
   };
 
   return (
@@ -194,12 +230,20 @@ export default function ContactPanel() {
                 <CheckCircle2 className="w-5 h-5 text-[#2F5BEA] shrink-0 mt-0.5" />
                 <div>
                   <h4 className="font-display text-xl text-[#F4F1EA]">
-                    Inquiry Recorded ({receipt.id})
+                    {receipt.deliveryStatus === 'delivered'
+                      ? `Inquiry Delivered (${receipt.id})`
+                      : `Inquiry Validated & Drafted (${receipt.id})`}
                   </h4>
-                  <p className="text-sm text-[#8B8F96] mt-1">
-                    Your inquiry from <strong className="text-[#F4F1EA]">{receipt.email}</strong> has
-                    been validated and saved on the server. For immediate email delivery, open it in
-                    your email client below.
+                  <p className="text-sm text-[#8B8F96] mt-1 leading-relaxed">
+                    {receipt.deliveryStatus === 'delivered' ? (
+                      <>
+                        Your message from <strong className="text-[#F4F1EA]">{receipt.email}</strong> has been forwarded to {contact.email}. You can also open a copy in your email client below.
+                      </>
+                    ) : (
+                      <>
+                        Automated email relay is not configured on this preview server, so no email was sent automatically. Use <strong className="text-[#F4F1EA]">Open in Email Client</strong> or <strong className="text-[#F4F1EA]">Copy Message</strong> below to send directly to {contact.email}.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -214,6 +258,14 @@ export default function ContactPanel() {
                 </a>
                 <button
                   type="button"
+                  onClick={() => handleCopyReceipt(receipt)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#141821] hover:bg-[#1C222E] border border-[#F4F1EA]/15 text-sm text-[#F4F1EA] transition-colors"
+                >
+                  {copied ? <Check className="w-4 h-4 text-[#2F5BEA]" /> : <Copy className="w-4 h-4" />}
+                  <span>{copied ? 'Copied' : 'Copy Message'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setReceipt(null)}
                   className="px-4 py-2.5 rounded-lg bg-[#141821] hover:bg-[#1C222E] border border-[#F4F1EA]/15 text-sm text-[#F4F1EA] transition-colors"
                 >
@@ -223,9 +275,13 @@ export default function ContactPanel() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <h4 className="font-display text-xl text-[#F4F1EA]">Direct Inquiry</h4>
-                <span className="text-xs text-[#8B8F96]">Internships & Collaborations</span>
+                <span className="text-xs text-[#8B8F96]">
+                  {deliveryConfigured === false
+                    ? 'Validates & prepares mailto/copy draft'
+                    : 'Internships & Collaborations'}
+                </span>
               </div>
 
               {errorMsg && (

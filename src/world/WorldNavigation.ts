@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { WORLD_DESTINATIONS } from '../data/portfolioData';
 import { groundHeightAt } from './Terrain';
-import type { ObstacleCircle } from './VehiclePhysics';
+import type { ObstacleBox, ObstacleCircle } from './VehiclePhysics';
 
 export interface WorldNavigationSystem {
   obstacles: ObstacleCircle[];
+  boxObstacles: ObstacleBox[];
   dispose: () => void;
 }
 
@@ -15,6 +16,7 @@ export function buildWorldDestinations(
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const obstacles: ObstacleCircle[] = [];
+  const boxObstacles: ObstacleBox[] = [];
 
   const regGeom = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -77,7 +79,12 @@ export function buildWorldDestinations(
     })
   );
 
-  const placeStructure = (x: number, z: number, rotY: number, collisionRadius: number): THREE.Group => {
+  const placeCircleStructure = (
+    x: number,
+    z: number,
+    rotY: number,
+    collisionRadius: number
+  ): THREE.Group => {
     const g = new THREE.Group();
     g.position.set(x, groundHeightAt(x, z), z);
     g.rotation.y = rotY;
@@ -86,16 +93,32 @@ export function buildWorldDestinations(
     return g;
   };
 
+  const placeBoxStructure = (
+    x: number,
+    z: number,
+    rotY: number,
+    halfW: number,
+    halfD: number
+  ): THREE.Group => {
+    const g = new THREE.Group();
+    g.position.set(x, groundHeightAt(x, z), z);
+    g.rotation.y = rotY;
+    scene.add(g);
+    boxObstacles.push({ x, z, halfW, halfD, rotY });
+    return g;
+  };
+
   // =========================================================================
   // 01. IDENTITY CABIN — Mountain Observation Timber Cabin (-24, 16)
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[0];
-    const cabin = placeStructure(d.x - 2.5, d.z - 2.5, 0.55, 4.4);
+    const cabin = placeBoxStructure(d.x - 2.5, d.z - 2.5, 0.55, 3.65, 3.05);
 
     const plinth = new THREE.Mesh(regGeom(new THREE.BoxGeometry(7.2, 0.7, 5.6)), stoneMat);
     plinth.position.y = 0.35;
     plinth.receiveShadow = true;
+    plinth.castShadow = !isSoftwareGl;
     cabin.add(plinth);
 
     const body = new THREE.Mesh(regGeom(new THREE.BoxGeometry(6.2, 3.0, 4.6)), darkTimberMat);
@@ -113,10 +136,12 @@ export function buildWorldDestinations(
     const roofSnow = new THREE.Mesh(regGeom(new THREE.ConeGeometry(4.75, 1.85, 4)), snowRoofMat);
     roofSnow.position.y = 4.92;
     roofSnow.rotation.y = Math.PI / 4;
+    roofSnow.receiveShadow = true;
     cabin.add(roofSnow);
 
     const chimney = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.85, 2.6, 0.85)), stoneMat);
     chimney.position.set(-1.9, 4.5, -1.2);
+    chimney.castShadow = !isSoftwareGl;
     cabin.add(chimney);
 
     const winFront = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.4, 1.35, 0.14)), warmWindowMat);
@@ -125,6 +150,7 @@ export function buildWorldDestinations(
 
     const deck = new THREE.Mesh(regGeom(new THREE.BoxGeometry(6.8, 0.25, 2.2)), darkTimberMat);
     deck.position.set(0, 0.65, 3.1);
+    deck.receiveShadow = true;
     cabin.add(deck);
 
     const porchLight = new THREE.PointLight(0xf2bd74, 12, 18, 1.6);
@@ -137,10 +163,11 @@ export function buildWorldDestinations(
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[1];
-    const workshop = placeStructure(d.x - 2.5, d.z, 1.15, 4.8);
+    const workshop = placeBoxStructure(d.x - 2.5, d.z, 1.15, 4.25, 3.15);
 
     const pad = new THREE.Mesh(regGeom(new THREE.BoxGeometry(8.4, 0.45, 6.2)), stoneMat);
     pad.position.y = 0.22;
+    pad.receiveShadow = true;
     workshop.add(pad);
 
     const hall = new THREE.Mesh(regGeom(new THREE.BoxGeometry(7.6, 3.4, 5.4)), darkSteelMat);
@@ -152,11 +179,13 @@ export function buildWorldDestinations(
     const roof = new THREE.Mesh(regGeom(new THREE.BoxGeometry(8.6, 0.35, 6.4)), darkSteelMat);
     roof.position.y = 3.95;
     roof.rotation.z = -0.06;
+    roof.castShadow = !isSoftwareGl;
     workshop.add(roof);
 
     const snowTop = new THREE.Mesh(regGeom(new THREE.BoxGeometry(8.4, 0.22, 6.2)), snowRoofMat);
     snowTop.position.y = 4.18;
     snowTop.rotation.z = -0.06;
+    snowTop.receiveShadow = true;
     workshop.add(snowTop);
 
     for (const bx of [-1.8, 1.8]) {
@@ -179,19 +208,22 @@ export function buildWorldDestinations(
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[2];
-    const station = placeStructure(d.x, d.z - 2.5, 0.1, 4.4);
+    const station = placeBoxStructure(d.x, d.z - 2.5, 0.1, 3.75, 2.65);
 
     const deck = new THREE.Mesh(regGeom(new THREE.BoxGeometry(7.4, 0.65, 5.2)), stoneMat);
     deck.position.y = 0.32;
+    deck.receiveShadow = true;
     station.add(deck);
 
     const pod = new THREE.Mesh(regGeom(new THREE.BoxGeometry(5.6, 2.8, 4.2)), darkSteelMat);
     pod.position.set(-0.4, 2.0, 0);
     pod.castShadow = !isSoftwareGl;
+    pod.receiveShadow = true;
     station.add(pod);
 
     const podSnow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(5.8, 0.25, 4.4)), snowRoofMat);
     podSnow.position.set(-0.4, 3.5, 0);
+    podSnow.receiveShadow = true;
     station.add(podSnow);
 
     const win = new THREE.Mesh(regGeom(new THREE.BoxGeometry(4.2, 0.9, 0.15)), warmWindowMat);
@@ -200,6 +232,7 @@ export function buildWorldDestinations(
 
     const mast = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(0.12, 0.18, 6.2, 10)), darkSteelMat);
     mast.position.set(2.4, 3.4, -0.6);
+    mast.castShadow = !isSoftwareGl;
     station.add(mast);
 
     const dish = new THREE.Mesh(regGeom(new THREE.SphereGeometry(0.95, 16, 10, 0, Math.PI * 2, 0, 1.1)), stoneMat);
@@ -225,13 +258,15 @@ export function buildWorldDestinations(
     scene.add(plaza);
 
     // Exhibition A — NEON PULSE: ARCHITECT (Basalt & Cobalt Arcade Monolith)
-    const exA = placeStructure(d.x - 5.2, d.z - 5.6, 0.35, 3.2);
+    const exA = placeBoxStructure(d.x - 5.2, d.z - 5.6, 0.35, 2.2, 1.6);
     const monolith = new THREE.Mesh(regGeom(new THREE.BoxGeometry(4.2, 5.6, 3.0)), darkSteelMat);
     monolith.position.y = 2.8;
     monolith.castShadow = !isSoftwareGl;
+    monolith.receiveShadow = true;
     exA.add(monolith);
     const monSnow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(4.4, 0.22, 3.2)), snowRoofMat);
     monSnow.position.y = 5.65;
+    monSnow.receiveShadow = true;
     exA.add(monSnow);
     const gridBar1 = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.0, 0.16, 0.16)), cobaltAccentMat);
     gridBar1.position.set(0, 4.1, 1.54);
@@ -242,14 +277,17 @@ export function buildWorldDestinations(
     exA.add(gridBar1, gridBar2, gridFrame);
 
     // Exhibition B — INNER ROOT (Stepped Stone & Timber Sanctuary Pavilion)
-    const exB = placeStructure(d.x + 5.2, d.z - 5.6, -0.35, 3.4);
+    const exB = placeCircleStructure(d.x + 5.2, d.z - 5.6, -0.35, 3.6);
     const step1 = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(3.5, 3.9, 0.5, 8)), stoneMat);
     step1.position.y = 0.25;
+    step1.receiveShadow = true;
     const sanctum = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(2.3, 2.5, 3.4, 8)), darkTimberMat);
     sanctum.position.y = 2.1;
     sanctum.castShadow = !isSoftwareGl;
+    sanctum.receiveShadow = true;
     const tierRoof = new THREE.Mesh(regGeom(new THREE.ConeGeometry(3.6, 1.7, 8)), darkSteelMat);
     tierRoof.position.y = 4.45;
+    tierRoof.castShadow = !isSoftwareGl;
     const tierSnow = new THREE.Mesh(regGeom(new THREE.ConeGeometry(3.45, 1.4, 8)), snowRoofMat);
     tierSnow.position.y = 4.7;
     const portalGlow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.25, 2.25, 0.22)), warmWindowMat);
@@ -266,7 +304,7 @@ export function buildWorldDestinations(
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[4];
-    const obs = placeStructure(d.x + 2.8, d.z + 1.5, -1.35, 4.3);
+    const obs = placeCircleStructure(d.x + 2.8, d.z + 1.5, -1.35, 4.1);
 
     const base = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(3.4, 3.8, 3.2, 8)), stoneMat);
     base.position.y = 1.6;
@@ -297,7 +335,7 @@ export function buildWorldDestinations(
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[5];
-    const summit = placeStructure(d.x + 2.2, d.z + 2.2, -2.35, 4.2);
+    const summit = placeCircleStructure(d.x + 2.2, d.z + 2.2, -2.35, 4.6);
 
     const terrace = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(4.4, 4.8, 0.65, 16)), stoneMat);
     terrace.position.y = 0.32;
@@ -306,10 +344,13 @@ export function buildWorldDestinations(
 
     const pillarL = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.65, 4.8, 0.65)), darkSteelMat);
     pillarL.position.set(-2.1, 2.7, 0);
+    pillarL.castShadow = !isSoftwareGl;
     const pillarR = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.65, 4.8, 0.65)), darkSteelMat);
     pillarR.position.set(2.1, 2.7, 0);
+    pillarR.castShadow = !isSoftwareGl;
     const lintel = new THREE.Mesh(regGeom(new THREE.BoxGeometry(5.2, 0.55, 0.85)), darkTimberMat);
     lintel.position.set(0, 5.2, 0);
+    lintel.castShadow = !isSoftwareGl;
     const lintelSnow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(5.3, 0.2, 0.92)), snowRoofMat);
     lintelSnow.position.set(0, 5.55, 0);
     const signalBar = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.5, 0.14, 0.16)), cobaltAccentMat);
@@ -324,81 +365,87 @@ export function buildWorldDestinations(
 
   // =========================================================================
   // 07. HOBBIES LODGE — Lakeside Creative Retreat (-16, -5)
-  //     Houses Writings of WazirV Library Pavilion, Music Studio Wing & Writing Corner
+  //     Walkable 3D Interior: Writings of WazirV + Music Studio + Story Desk
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[6];
-    // Position main lodge building set back slightly west of trigger center, facing Frozen Lake (+X)
-    const lodge = placeStructure(d.x - 4.2, d.z - 1.2, Math.PI / 2, 5.2);
+    const lodge = placeBoxStructure(d.x - 4.2, d.z - 1.2, Math.PI / 2, 5.35, 3.85);
 
-    // Stone & Cedar Lakeside Deck
     const deckBase = new THREE.Mesh(regGeom(new THREE.BoxGeometry(10.6, 0.65, 7.6)), stoneMat);
     deckBase.position.y = 0.32;
     deckBase.receiveShadow = true;
+    deckBase.castShadow = !isSoftwareGl;
     lodge.add(deckBase);
 
     const woodDeck = new THREE.Mesh(regGeom(new THREE.BoxGeometry(10.2, 0.18, 2.8)), warmCedarMat);
     woodDeck.position.set(0, 0.72, 2.55);
+    woodDeck.receiveShadow = true;
     lodge.add(woodDeck);
 
-    // Main Retreat Hall
     const mainHall = new THREE.Mesh(regGeom(new THREE.BoxGeometry(8.8, 3.2, 4.4)), darkTimberMat);
     mainHall.position.set(0, 2.25, -0.8);
     mainHall.castShadow = !isSoftwareGl;
     mainHall.receiveShadow = true;
     lodge.add(mainHall);
 
-    // Steep Alpine Gabled Roof + Snow Mantle
     const lodgeRoof = new THREE.Mesh(regGeom(new THREE.ConeGeometry(6.8, 2.4, 4)), darkSteelMat);
     lodgeRoof.position.set(0, 5.0, -0.8);
     lodgeRoof.rotation.y = Math.PI / 4;
     lodgeRoof.scale.set(1.2, 1, 0.78);
+    lodgeRoof.castShadow = !isSoftwareGl;
     lodge.add(lodgeRoof);
 
     const lodgeSnow = new THREE.Mesh(regGeom(new THREE.ConeGeometry(6.6, 2.05, 4)), snowRoofMat);
     lodgeSnow.position.set(0, 5.22, -0.8);
     lodgeSnow.rotation.y = Math.PI / 4;
     lodgeSnow.scale.set(1.2, 1, 0.78);
+    lodgeSnow.receiveShadow = true;
     lodge.add(lodgeSnow);
 
-    // Stone Chimney
     const chimney = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.95, 3.2, 0.95)), stoneMat);
     chimney.position.set(-2.9, 4.7, -1.6);
+    chimney.castShadow = !isSoftwareGl;
     lodge.add(chimney);
 
-    // Left Glass Bay: MUSIC CREATION STUDIO (Desk + Monitors + Speakers + MIDI Keys)
-    const musicGlass = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.2, 2.1, 0.12)), smokedGlassMat);
-    musicGlass.position.set(-2.4, 1.9, 1.44);
-    const studioBackdrop = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.0, 2.0, 0.1)), warmWindowMat);
-    studioBackdrop.position.set(-2.4, 1.9, 1.32);
-    const studioDesk = new THREE.Mesh(regGeom(new THREE.BoxGeometry(2.1, 0.12, 0.8)), warmCedarMat);
-    studioDesk.position.set(-2.4, 1.35, 1.82);
+    // Center Double Entry Portal (signals walkable interior)
+    const entryFrame = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.5, 2.35, 0.2)), darkSteelMat);
+    entryFrame.position.set(0, 1.85, 1.44);
+    const entryGlow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.18, 2.1, 0.14)), warmIvoryGlowMat);
+    entryGlow.position.set(0, 1.8, 1.50);
+    lodge.add(entryFrame, entryGlow);
+
+    // Left Glass Bay: MUSIC CREATION STUDIO
+    const musicGlass = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.0, 2.1, 0.12)), smokedGlassMat);
+    musicGlass.position.set(-2.6, 1.9, 1.44);
+    const studioBackdrop = new THREE.Mesh(regGeom(new THREE.BoxGeometry(2.8, 2.0, 0.1)), warmWindowMat);
+    studioBackdrop.position.set(-2.6, 1.9, 1.32);
+    const studioDesk = new THREE.Mesh(regGeom(new THREE.BoxGeometry(2.0, 0.12, 0.8)), warmCedarMat);
+    studioDesk.position.set(-2.6, 1.35, 1.82);
     const monitorL = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.55, 0.36, 0.06)), cobaltAccentMat);
-    monitorL.position.set(-2.72, 1.65, 1.65);
+    monitorL.position.set(-2.92, 1.65, 1.65);
     const monitorR = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.55, 0.36, 0.06)), cobaltAccentMat);
-    monitorR.position.set(-2.08, 1.65, 1.65);
+    monitorR.position.set(-2.28, 1.65, 1.65);
     const speakerL = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.24, 0.42, 0.24)), darkSteelMat);
-    speakerL.position.set(-3.2, 1.64, 1.72);
+    speakerL.position.set(-3.36, 1.64, 1.72);
     const speakerR = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.24, 0.42, 0.24)), darkSteelMat);
-    speakerR.position.set(-1.6, 1.64, 1.72);
-    const midiKeys = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.15, 0.06, 0.32)), warmIvoryGlowMat);
-    midiKeys.position.set(-2.4, 1.45, 1.95);
+    speakerR.position.set(-1.84, 1.64, 1.72);
+    const midiKeys = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.1, 0.06, 0.32)), warmIvoryGlowMat);
+    midiKeys.position.set(-2.6, 1.45, 1.95);
     lodge.add(musicGlass, studioBackdrop, studioDesk, monitorL, monitorR, speakerL, speakerR, midiKeys);
 
     // Right Glass Bay: STORY WRITING CORNER & WRITINGS OF WAZIRV PAVILION
-    const writingGlass = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.2, 2.1, 0.12)), smokedGlassMat);
-    writingGlass.position.set(2.4, 1.9, 1.44);
-    const writingBackdrop = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.0, 2.0, 0.1)), warmWindowMat);
-    writingBackdrop.position.set(2.4, 1.9, 1.32);
+    const writingGlass = new THREE.Mesh(regGeom(new THREE.BoxGeometry(3.0, 2.1, 0.12)), smokedGlassMat);
+    writingGlass.position.set(2.6, 1.9, 1.44);
+    const writingBackdrop = new THREE.Mesh(regGeom(new THREE.BoxGeometry(2.8, 2.0, 0.1)), warmWindowMat);
+    writingBackdrop.position.set(2.6, 1.9, 1.32);
     const writingDesk = new THREE.Mesh(regGeom(new THREE.BoxGeometry(1.8, 0.12, 0.85)), warmCedarMat);
-    writingDesk.position.set(2.4, 1.35, 1.82);
+    writingDesk.position.set(2.6, 1.35, 1.82);
     const journalBook = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.52, 0.06, 0.38)), warmIvoryGlowMat);
-    journalBook.position.set(2.25, 1.44, 1.9);
+    journalBook.position.set(2.45, 1.44, 1.9);
     const lampShade = new THREE.Mesh(regGeom(new THREE.ConeGeometry(0.18, 0.22, 10)), warmIvoryGlowMat);
-    lampShade.position.set(2.95, 1.78, 1.75);
+    lampShade.position.set(3.15, 1.78, 1.75);
     lodge.add(writingGlass, writingBackdrop, writingDesk, journalBook, lampShade);
 
-    // Lakeside Literary Lectern Plaque (Writings of WazirV outdoor book stand)
     const lecternBase = new THREE.Mesh(regGeom(new THREE.CylinderGeometry(0.18, 0.24, 1.15, 8)), stoneMat);
     lecternBase.position.set(0, 1.3, 3.35);
     const lecternBook = new THREE.Mesh(regGeom(new THREE.BoxGeometry(0.75, 0.08, 0.52)), warmIvoryGlowMat);
@@ -412,19 +459,18 @@ export function buildWorldDestinations(
   }
 
   // =========================================================================
-  // 08. CASE STUDY PAVILION — Contemporary Exhibition Gallery (-26, 40)
+  // 08. CASE STUDY PAVILION — Walkable Exhibition Gallery (-26, 40)
   // =========================================================================
   {
     const d = WORLD_DESTINATIONS[7];
-    const pavilion = placeStructure(d.x - 3.6, d.z + 2.8, 2.35, 5.2);
+    const pavilion = placeBoxStructure(d.x - 3.6, d.z + 2.8, 2.35, 5.4, 4.1);
 
-    // Grand Stepped Museum Plinth
     const stepBase = new THREE.Mesh(regGeom(new THREE.BoxGeometry(10.4, 0.55, 7.2)), stoneMat);
     stepBase.position.y = 0.27;
     stepBase.receiveShadow = true;
+    stepBase.castShadow = !isSoftwareGl;
     pavilion.add(stepBase);
 
-    // Gallery Inner Core + Illuminated Glass Curtain Wall
     const core = new THREE.Mesh(regGeom(new THREE.BoxGeometry(7.8, 3.4, 4.6)), darkSteelMat);
     core.position.y = 2.2;
     core.castShadow = !isSoftwareGl;
@@ -435,7 +481,6 @@ export function buildWorldDestinations(
     glassCurtain.position.set(0, 2.0, 2.34);
     pavilion.add(glassCurtain);
 
-    // Colonnade Architectural Pillars
     const pillarGeom = regGeom(new THREE.BoxGeometry(0.42, 3.7, 0.42));
     for (const px of [-4.2, -1.4, 1.4, 4.2]) {
       const p = new THREE.Mesh(pillarGeom, stoneMat);
@@ -444,17 +489,16 @@ export function buildWorldDestinations(
       pavilion.add(p);
     }
 
-    // Cantilevered Steel + Snow Roof Canopy
     const canopy = new THREE.Mesh(regGeom(new THREE.BoxGeometry(11.2, 0.36, 7.8)), darkSteelMat);
     canopy.position.set(0, 4.22, 0.45);
     canopy.castShadow = !isSoftwareGl;
     const canopySnow = new THREE.Mesh(regGeom(new THREE.BoxGeometry(11.0, 0.24, 7.6)), snowRoofMat);
     canopySnow.position.set(0, 4.5, 0.45);
+    canopySnow.receiveShadow = true;
     const cobaltFascia = new THREE.Mesh(regGeom(new THREE.BoxGeometry(11.25, 0.12, 0.14)), cobaltAccentMat);
     cobaltFascia.position.set(0, 4.06, 4.35);
     pavilion.add(canopy, canopySnow, cobaltFascia);
 
-    // Forecourt Interactive Exhibition Pedestals (3 architectural plinths)
     const plinthGeom = regGeom(new THREE.BoxGeometry(0.9, 1.1, 0.9));
     const capGeom = regGeom(new THREE.BoxGeometry(0.75, 0.08, 0.75));
     for (const exX of [-2.4, 0, 2.4]) {
@@ -472,6 +516,7 @@ export function buildWorldDestinations(
 
   return {
     obstacles,
+    boxObstacles,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

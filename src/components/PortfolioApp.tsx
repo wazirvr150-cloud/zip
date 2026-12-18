@@ -1,18 +1,30 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Compass, LayoutGrid, Map, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Map, X } from 'lucide-react';
 import { WORLD_DESTINATIONS, type DestinationId, type WorldDestination } from '../data/portfolioData';
-import SnowWorld, { type HudTelemetry, type WorldController } from './SnowWorld';
+import SnowWorld, { type HudTelemetry, type SnowWorldMode, type WorldController } from './SnowWorld';
 import IntroScene from './IntroScene';
 import PortfolioHUD from './PortfolioHUD';
 import MiniMap from './MiniMap';
 import SettingsPanel from './panels/SettingsPanel';
 import ConventionalPortfolio from './ConventionalPortfolio';
 import CaseStudyViewer from './CaseStudyViewer';
+import GarageView from './GarageView';
+import HowToPlayModal from './HowToPlayModal';
+import PauseModal from './PauseModal';
+import InteriorMode from './InteriorMode';
 import { AudioManager } from '../audio/AudioManager';
 import type { GraphicsQuality } from '../world/SnowParticles';
 import type { AtmospherePreset } from '../world/Environment';
 import type { CameraDistancePreset } from '../world/FollowCamera';
 import type { VehicleInputState } from '../world/VehiclePhysics';
+import type { VehicleFinishId } from '../world/CyberPickupModel';
+import type { WalkableInteriorId } from '../world/InteriorScene';
+import {
+  clearSavedExpedition,
+  loadSavedExpedition,
+  saveExpeditionProgress,
+  type SavedExpeditionState,
+} from '../utils/saveProgress';
 
 const AboutPanel = lazy(() => import('./panels/AboutPanel'));
 const SkillsPanel = lazy(() => import('./panels/SkillsPanel'));
@@ -23,7 +35,7 @@ const ContactPanel = lazy(() => import('./panels/ContactPanel'));
 const HobbiesLodgePanel = lazy(() => import('./panels/HobbiesLodgePanel'));
 const CaseStudyPavilionPanel = lazy(() => import('./panels/CaseStudyPavilionPanel'));
 
-type AppMode = 'intro' | 'playing' | 'paused' | 'panel' | 'portfolio';
+type AppMode = SnowWorldMode | 'panel';
 
 function parseCaseStudyRoute(pathname: string): { isCaseStudyRoute: boolean; slug: string | null } {
   const clean = pathname.replace(/\/+$/, '');
@@ -48,19 +60,31 @@ export default function PortfolioApp() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }, []);
 
+  const [savedProgress, setSavedProgress] = useState<SavedExpeditionState | null>(() =>
+    loadSavedExpedition()
+  );
   const [routePath, setRoutePath] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
   );
   const [mode, setMode] = useState<AppMode>(initialAutostart ? 'playing' : 'intro');
+  const [garageReturnMode, setGarageReturnMode] = useState<'intro' | 'playing' | 'paused'>('intro');
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [activeDestId, setActiveDestId] = useState<DestinationId | null>(null);
+  const [activeInteriorId, setActiveInteriorId] = useState<WalkableInteriorId | null>(null);
   const [visitedIds, setVisitedIds] = useState<Set<DestinationId>>(() => new Set());
+  const [discoveryToast, setDiscoveryToast] = useState<WorldDestination | null>(null);
 
   const [mapOpen, setMapOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [quality, setQuality] = useState<GraphicsQuality>('medium');
-  const [atmosphere, setAtmosphere] = useState<AtmospherePreset>('moonlit');
+  const [atmosphere, setAtmosphere] = useState<AtmospherePreset>(
+    () => savedProgress?.atmosphere ?? 'moonlit'
+  );
+  const [vehicleFinish, setVehicleFinish] = useState<VehicleFinishId>(
+    () => savedProgress?.vehicleFinish ?? 'stainless'
+  );
   const [cameraDistance, setCameraDistance] = useState<CameraDistancePreset>('standard');
   const [headlightsOn, setHeadlightsOn] = useState(true);
   const [snowEnabled, setSnowEnabled] = useState(true);
@@ -72,19 +96,32 @@ export default function PortfolioApp() {
     heading: 0,
     speedKmh: 0,
     boostEnergy: 1,
+    gear: 'P',
+    surface: 'snow',
+    isBoosting: false,
+    isBraking: false,
     nearest: WORLD_DESTINATIONS[0],
     distance: 35,
     activeTrigger: null,
+    canEnterInterior: false,
   });
 
   const controllerRef = useRef<WorldController | null>(null);
   const audioManager = useMemo(() => new AudioManager(), []);
+  const hasStartedExpeditionRef = useRef(initialAutostart);
 
   useEffect(() => {
     return () => {
       audioManager.dispose();
     };
   }, [audioManager]);
+
+  // Auto-clear discovery toast after 4 seconds
+  useEffect(() => {
+    if (!discoveryToast) return;
+    const timer = window.setTimeout(() => setDiscoveryToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [discoveryToast]);
 
   // Listen to browser navigation for standalone /case-studies routes
   useEffect(() => {
@@ -104,6 +141,44 @@ export default function PortfolioApp() {
 
   const caseStudyRoute = parseCaseStudyRoute(routePath);
 
+  const persistSnapshot = useCallback(
+    (overrideVisited?: ReadonlySet<DestinationId>) => {
+      if (!hasStartedExpeditionRef.current) return;
+      const pose = controllerRef.current?.getPose() ?? {
+        x: telemetry.x,
+        z: telemetry.z,
+        heading: telemetry.heading,
+      };
+      const visitedList = Array.from(overrideVisited ?? visitedIds);
+      saveExpeditionProgress({
+        x: pose.x,
+        z: pose.z,
+        heading: pose.heading,
+        visitedIds: visitedList,
+        atmosphere,
+        vehicleFinish,
+      });
+      setSavedProgress(loadSavedExpedition());
+    },
+    [atmosphere, telemetry.heading, telemetry.x, telemetry.z, vehicleFinish, visitedIds]
+  );
+
+  // Periodic background progress save while playing
+  useEffect(() => {
+    if (mode !== 'playing') return;
+    const id = window.setInterval(() => {
+      persistSnapshot();
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [mode, persistSnapshot]);
+
+  // Save immediately when customizing vehicle or atmosphere after starting
+  useEffect(() => {
+    if (hasStartedExpeditionRef.current) {
+      persistSnapshot();
+    }
+  }, [atmosphere, vehicleFinish, persistSnapshot]);
+
   // Sync document.body.dataset.state & body scroll lock
   useEffect(() => {
     if (caseStudyRoute.isCaseStudyRoute) {
@@ -117,9 +192,13 @@ export default function PortfolioApp() {
         ? 'title'
         : mode === 'paused'
           ? 'paused'
-          : mode === 'portfolio'
-            ? 'portfolio'
-            : 'playing';
+          : mode === 'garage'
+            ? 'garage'
+            : mode === 'interior'
+              ? 'interior'
+              : mode === 'portfolio'
+                ? 'portfolio'
+                : 'playing';
     document.body.dataset.state = stateLabel;
     if (mode === 'portfolio') {
       document.body.classList.remove('world-locked');
@@ -136,35 +215,81 @@ export default function PortfolioApp() {
     });
   }, [audioManager]);
 
-  const handleEnterWorld = useCallback(() => {
+  const markVisited = useCallback(
+    (id: DestinationId) => {
+      setVisitedIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        const dest = WORLD_DESTINATIONS.find((d) => d.id === id) || null;
+        if (dest) setDiscoveryToast(dest);
+        persistSnapshot(next);
+        return next;
+      });
+    },
+    [persistSnapshot]
+  );
+
+  const handleNewExpedition = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
+    }
+    hasStartedExpeditionRef.current = true;
+    clearSavedExpedition();
+    setSavedProgress(null);
+    setVisitedIds(new Set());
+    setDiscoveryToast(null);
+    controllerRef.current?.resetVehicle();
+    setMode(webglAvailable ? 'playing' : 'portfolio');
+  }, [webglAvailable]);
+
+  const handleContinueExpedition = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    hasStartedExpeditionRef.current = true;
+    const saved = loadSavedExpedition();
+    if (saved) {
+      setVisitedIds(new Set(saved.visitedIds));
+      setAtmosphere(saved.atmosphere);
+      setVehicleFinish(saved.vehicleFinish);
+      controllerRef.current?.setPose(saved.x, saved.z, saved.heading);
     }
     setMode(webglAvailable ? 'playing' : 'portfolio');
   }, [webglAvailable]);
 
+  const handleOpenGarage = useCallback(
+    (returnTo: 'intro' | 'playing' | 'paused') => {
+      setMapOpen(false);
+      setSettingsOpen(false);
+      setHowToPlayOpen(false);
+      setGarageReturnMode(returnTo);
+      setMode('garage');
+    },
+    []
+  );
+
   const handleViewPortfolio = useCallback(() => {
     setMapOpen(false);
     setSettingsOpen(false);
+    setHowToPlayOpen(false);
     setActiveDestId(null);
+    setActiveInteriorId(null);
     setMode('portfolio');
   }, []);
 
   const openDestinationPanel = useCallback(
     (id: DestinationId) => {
+      hasStartedExpeditionRef.current = true;
       setMapOpen(false);
       setSettingsOpen(false);
+      setHowToPlayOpen(false);
       setActiveDestId(id);
-      setVisitedIds((prev) => {
-        if (prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.add(id);
-        return next;
-      });
+      markVisited(id);
       setMode('panel');
       audioManager.playArriveChime();
     },
-    [audioManager]
+    [audioManager, markVisited]
   );
 
   const handleInteract = useCallback(
@@ -174,12 +299,32 @@ export default function PortfolioApp() {
     [openDestinationPanel]
   );
 
+  const handleEnterInterior = useCallback(
+    (dest: WorldDestination) => {
+      if (dest.id !== 'hobbies' && dest.id !== 'case-studies') return;
+      hasStartedExpeditionRef.current = true;
+      setMapOpen(false);
+      setSettingsOpen(false);
+      setHowToPlayOpen(false);
+      setActiveDestId(null);
+      markVisited(dest.id);
+      setActiveInteriorId(dest.id);
+      setMode('interior');
+      audioManager.playArriveChime();
+    },
+    [audioManager, markVisited]
+  );
+
   const handleClosePanel = useCallback(() => {
     setActiveDestId(null);
     setMode('playing');
   }, []);
 
   const handleTogglePause = useCallback(() => {
+    if (howToPlayOpen) {
+      setHowToPlayOpen(false);
+      return;
+    }
     if (mapOpen) {
       setMapOpen(false);
       return;
@@ -188,12 +333,19 @@ export default function PortfolioApp() {
       setSettingsOpen(false);
       return;
     }
-    setMode((prev) => (prev === 'playing' ? 'paused' : prev === 'paused' ? 'playing' : prev));
-  }, [mapOpen, settingsOpen]);
+    setMode((prev) => {
+      if (prev === 'playing') {
+        persistSnapshot();
+        return 'paused';
+      }
+      if (prev === 'paused') return 'playing';
+      return prev;
+    });
+  }, [howToPlayOpen, mapOpen, persistSnapshot, settingsOpen]);
 
-  // Global shortcuts for Map [M], Settings/Panel [Esc]
+  // Global shortcuts for Map [M], Settings/Panel/Modals [Esc]
   useEffect(() => {
-    if (caseStudyRoute.isCaseStudyRoute) return;
+    if (caseStudyRoute.isCaseStudyRoute || mode === 'interior') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -204,7 +356,10 @@ export default function PortfolioApp() {
       }
 
       if (e.code === 'Escape') {
-        if (mapOpen) {
+        if (howToPlayOpen) {
+          e.preventDefault();
+          setHowToPlayOpen(false);
+        } else if (mapOpen) {
           e.preventDefault();
           setMapOpen(false);
         } else if (settingsOpen) {
@@ -213,19 +368,32 @@ export default function PortfolioApp() {
         } else if (mode === 'panel') {
           e.preventDefault();
           handleClosePanel();
+        } else if (mode === 'garage') {
+          e.preventDefault();
+          setMode(garageReturnMode);
         }
-      } else if (e.code === 'KeyM' && !e.repeat && mode === 'playing') {
+      } else if (e.code === 'KeyM' && !e.repeat && mode === 'playing' && !settingsOpen && !howToPlayOpen) {
         e.preventDefault();
         setMapOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [caseStudyRoute.isCaseStudyRoute, handleClosePanel, mapOpen, mode, settingsOpen]);
+  }, [
+    caseStudyRoute.isCaseStudyRoute,
+    garageReturnMode,
+    handleClosePanel,
+    howToPlayOpen,
+    mapOpen,
+    mode,
+    settingsOpen,
+  ]);
 
   const handleDriveTo = useCallback((id: DestinationId) => {
+    hasStartedExpeditionRef.current = true;
     setMapOpen(false);
     setSettingsOpen(false);
+    setHowToPlayOpen(false);
     setActiveDestId(null);
     setMode('playing');
     controllerRef.current?.focusDestination(id);
@@ -291,15 +459,24 @@ export default function PortfolioApp() {
         return <CredentialsPanel />;
       case 'contact':
         return <ContactPanel />;
-      case 'hobbies':
-        return <HobbiesLodgePanel />;
-      case 'case-studies':
+      case 'hobbies': {
+        const dest = WORLD_DESTINATIONS.find((d) => d.id === 'hobbies');
+        return (
+          <HobbiesLodgePanel
+            onWalkInside={dest ? () => handleEnterInterior(dest) : undefined}
+          />
+        );
+      }
+      case 'case-studies': {
+        const dest = WORLD_DESTINATIONS.find((d) => d.id === 'case-studies');
         return (
           <CaseStudyPavilionPanel
             onOpenCaseStudy={(slug) => navigateToPath(`/case-studies/${slug}`)}
             onOpenCaseStudyIndex={() => navigateToPath('/case-studies')}
+            onWalkInside={dest ? () => handleEnterInterior(dest) : undefined}
           />
         );
+      }
     }
   };
 
@@ -307,7 +484,10 @@ export default function PortfolioApp() {
     return (
       <ConventionalPortfolio
         webglAvailable={webglAvailable}
-        onEnterWorld={() => setMode('playing')}
+        onEnterWorld={() => {
+          hasStartedExpeditionRef.current = true;
+          setMode('playing');
+        }}
         onOpenCaseStudy={(slug) => navigateToPath(`/case-studies/${slug}`)}
         onOpenCaseStudyIndex={() => navigateToPath('/case-studies')}
       />
@@ -316,15 +496,16 @@ export default function PortfolioApp() {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#08090A]">
-      {/* Isolated 3D Snow World Viewport */}
+      {/* Isolated 3D Snow World Viewport (paused automatically during Garage / Interior / Portfolio) */}
       {webglAvailable && (
         <SnowWorld
-          mode={mode}
+          mode={mode === 'panel' ? 'paused' : mode}
           activeDestinationId={activeDestId}
           visitedIds={visitedIds}
           quality={quality}
           atmosphere={atmosphere}
           cameraDistance={cameraDistance}
+          vehicleFinish={vehicleFinish}
           headlightsOn={headlightsOn}
           snowEnabled={snowEnabled}
           reducedMotion={reducedMotion}
@@ -332,6 +513,7 @@ export default function PortfolioApp() {
           controllerRef={controllerRef}
           onTelemetry={setTelemetry}
           onInteract={handleInteract}
+          onEnterInterior={handleEnterInterior}
           onTogglePause={handleTogglePause}
           onWebGLUnavailable={handleWebGLUnavailable}
         />
@@ -340,23 +522,63 @@ export default function PortfolioApp() {
       {/* Title / Intro Overlay */}
       {mode === 'intro' && (
         <IntroScene
-          onEnterWorld={handleEnterWorld}
+          savedProgress={savedProgress}
+          modalOpen={settingsOpen || howToPlayOpen}
+          onNewExpedition={handleNewExpedition}
+          onContinue={handleContinueExpedition}
+          onOpenGarage={() => handleOpenGarage('intro')}
           onViewPortfolio={handleViewPortfolio}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenHowToPlay={() => setHowToPlayOpen(true)}
         />
       )}
 
       {/* Minimal Driving HUD */}
-      {mode === 'playing' && !mapOpen && !settingsOpen && (
+      {mode === 'playing' && !mapOpen && !settingsOpen && !howToPlayOpen && (
         <PortfolioHUD
           telemetry={telemetry}
           visitedIds={visitedIds}
           soundEnabled={soundEnabled}
+          discoveryToast={discoveryToast}
           onToggleSound={handleToggleSound}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenMap={() => setMapOpen(true)}
-          onPause={() => setMode('paused')}
+          onPause={() => {
+            persistSnapshot();
+            setMode('paused');
+          }}
           onInteract={handleInteract}
+          onEnterInterior={handleEnterInterior}
           onTouchInput={handleTouchInput}
+        />
+      )}
+
+      {/* Vehicle Inspection Garage */}
+      {mode === 'garage' && (
+        <GarageView
+          finish={vehicleFinish}
+          onFinishChange={setVehicleFinish}
+          headlightsOn={headlightsOn}
+          onToggleHeadlights={() => setHeadlightsOn((v) => !v)}
+          onBack={() => setMode(garageReturnMode)}
+          onDriveNow={() => {
+            hasStartedExpeditionRef.current = true;
+            setMode(webglAvailable ? 'playing' : 'portfolio');
+          }}
+        />
+      )}
+
+      {/* Walkable 3D Interior Mode */}
+      {mode === 'interior' && activeInteriorId && (
+        <InteriorMode
+          interiorId={activeInteriorId}
+          audioManager={audioManager}
+          onExitToWorld={() => {
+            setActiveInteriorId(null);
+            setMode('playing');
+          }}
+          onOpenCaseStudy={(slug) => navigateToPath(`/case-studies/${slug}`)}
+          onOpenCaseStudyIndex={() => navigateToPath('/case-studies')}
         />
       )}
 
@@ -449,7 +671,7 @@ export default function PortfolioApp() {
         </div>
       )}
 
-      {/* Expanded World Map & Quick Travel */}
+      {/* Expanded World Map & Exploration Logbook */}
       <MiniMap
         vehicleX={telemetry.x}
         vehicleZ={telemetry.z}
@@ -471,6 +693,8 @@ export default function PortfolioApp() {
           onAtmosphereChange={setAtmosphere}
           cameraDistance={cameraDistance}
           onCameraDistanceChange={setCameraDistance}
+          vehicleFinish={vehicleFinish}
+          onVehicleFinishChange={setVehicleFinish}
           soundEnabled={soundEnabled}
           onToggleSound={handleToggleSound}
           headlightsOn={headlightsOn}
@@ -479,90 +703,41 @@ export default function PortfolioApp() {
           onToggleSnow={() => setSnowEnabled((v) => !v)}
           reducedMotion={reducedMotion}
           onToggleReducedMotion={() => setReducedMotion((v) => !v)}
+          onOpenGarage={() => handleOpenGarage(mode === 'paused' ? 'paused' : mode === 'intro' ? 'intro' : 'playing')}
           onResetVehicle={() => controllerRef.current?.resetVehicle()}
           onSwitchToPortfolio={handleViewPortfolio}
           onClose={() => setSettingsOpen(false)}
         />
       )}
 
-      {/* Pause Modal */}
-      {mode === 'paused' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/72"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pause-title"
-        >
-          <div className="surface-glass w-full max-w-md rounded-2xl p-6 sm:p-7 space-y-6">
-            <div className="space-y-1 border-b border-[#F4F1EA]/10 pb-4">
-              <p className="text-xs uppercase tracking-[0.16em] text-[#2F5BEA] font-semibold">
-                Expedition Paused
-              </p>
-              <h2 id="pause-title" className="font-display text-3xl text-[#F4F1EA]">
-                Navigation Menu
-              </h2>
-              <p className="text-xs text-[#8B8F96] pt-1">
-                Explored {visitedIds.size} of {WORLD_DESTINATIONS.length} destinations
-              </p>
-            </div>
+      {/* How To Play / Controls Modal */}
+      {howToPlayOpen && <HowToPlayModal onClose={() => setHowToPlayOpen(false)} />}
 
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setMode('playing')}
-                className="w-full py-3 px-4 rounded-xl bg-[#2F5BEA] hover:bg-[#3A68F7] text-[#F4F1EA] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <Play className="w-4 h-4" />
-                <span>Resume Driving</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('playing');
-                  setMapOpen(true);
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-[#11151E] hover:bg-[#191F2C] border border-[#F4F1EA]/12 text-[#F4F1EA] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <Map className="w-4 h-4 text-[#2F5BEA]" />
-                <span>World Map & Quick Travel</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  controllerRef.current?.resetVehicle();
-                  setMode('playing');
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-[#11151E] hover:bg-[#191F2C] border border-[#F4F1EA]/12 text-[#F4F1EA] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <RotateCcw className="w-4 h-4 text-[#8B8F96]" />
-                <span>Reset Vehicle</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleViewPortfolio}
-                className="w-full py-3 px-4 rounded-xl bg-[#11151E] hover:bg-[#191F2C] border border-[#F4F1EA]/12 text-[#F4F1EA] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <LayoutGrid className="w-4 h-4 text-[#8B8F96]" />
-                <span>View Conventional Portfolio</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  controllerRef.current?.resetVehicle();
-                  setMode('intro');
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs text-[#8B8F96] hover:text-[#F4F1EA] inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Return to Intro Scene</span>
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Pause Menu Modal */}
+      {mode === 'paused' && !settingsOpen && !howToPlayOpen && !mapOpen && (
+        <PauseModal
+          visitedCount={visitedIds.size}
+          onResume={() => setMode('playing')}
+          onRestart={() => {
+            clearSavedExpedition();
+            setSavedProgress(null);
+            setVisitedIds(new Set());
+            controllerRef.current?.resetVehicle();
+            setMode('playing');
+          }}
+          onOpenGarage={() => handleOpenGarage('paused')}
+          onOpenMap={() => {
+            setMode('playing');
+            setMapOpen(true);
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenHowToPlay={() => setHowToPlayOpen(true)}
+          onViewPortfolio={handleViewPortfolio}
+          onReturnToTitle={() => {
+            persistSnapshot();
+            setMode('intro');
+          }}
+        />
       )}
     </div>
   );

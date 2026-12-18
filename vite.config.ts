@@ -34,7 +34,7 @@ export default defineConfig(() => {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
     resolve: {
-      dedupe: ['react', 'react-dom'],
+      dedupe: ['react', 'react-dom', 'three'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },

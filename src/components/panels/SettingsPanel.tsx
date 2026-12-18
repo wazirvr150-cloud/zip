@@ -1,7 +1,8 @@
-import { X } from 'lucide-react';
+import { CarFront, X } from 'lucide-react';
 import type { GraphicsQuality } from '../../world/SnowParticles';
 import type { AtmospherePreset } from '../../world/Environment';
 import type { CameraDistancePreset } from '../../world/FollowCamera';
+import { VEHICLE_FINISHES, type VehicleFinishId } from '../../world/CyberPickupModel';
 
 interface SettingsPanelProps {
   quality: GraphicsQuality;
@@ -10,6 +11,8 @@ interface SettingsPanelProps {
   onAtmosphereChange: (a: AtmospherePreset) => void;
   cameraDistance: CameraDistancePreset;
   onCameraDistanceChange: (d: CameraDistancePreset) => void;
+  vehicleFinish: VehicleFinishId;
+  onVehicleFinishChange: (finish: VehicleFinishId) => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
   headlightsOn: boolean;
@@ -18,6 +21,7 @@ interface SettingsPanelProps {
   onToggleSnow: () => void;
   reducedMotion: boolean;
   onToggleReducedMotion: () => void;
+  onOpenGarage: () => void;
   onResetVehicle: () => void;
   onSwitchToPortfolio: () => void;
   onClose: () => void;
@@ -30,6 +34,8 @@ export default function SettingsPanel({
   onAtmosphereChange,
   cameraDistance,
   onCameraDistanceChange,
+  vehicleFinish,
+  onVehicleFinishChange,
   soundEnabled,
   onToggleSound,
   headlightsOn,
@@ -38,6 +44,7 @@ export default function SettingsPanel({
   onToggleSnow,
   reducedMotion,
   onToggleReducedMotion,
+  onOpenGarage,
   onResetVehicle,
   onSwitchToPortfolio,
   onClose,
@@ -53,7 +60,7 @@ export default function SettingsPanel({
         <div className="flex items-center justify-between border-b border-[#F4F1EA]/10 pb-4">
           <div>
             <p className="text-xs uppercase tracking-[0.15em] text-[#2F5BEA] font-semibold">
-              Environment, Camera & Accessibility
+              Environment, Vehicle & Accessibility
             </p>
             <h2 id="settings-title" className="font-display text-2xl text-[#F4F1EA] mt-0.5">
               World Settings
@@ -95,6 +102,48 @@ export default function SettingsPanel({
                 {item.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Cyber Pickup Exterior Finish */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="block text-xs uppercase tracking-wider text-[#8B8F96]">
+              Cyber Pickup Finish
+            </span>
+            <button
+              type="button"
+              onClick={onOpenGarage}
+              className="inline-flex items-center gap-1.5 text-xs text-[#2F5BEA] hover:text-[#5B82FF] font-medium transition-colors"
+            >
+              <CarFront className="w-3.5 h-3.5" />
+              <span>Inspect in Garage</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(VEHICLE_FINISHES) as VehicleFinishId[]).map((id) => {
+              const cfg = VEHICLE_FINISHES[id];
+              const active = vehicleFinish === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onVehicleFinishChange(id)}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-medium border transition-colors flex items-center justify-center gap-2 ${
+                    active
+                      ? 'bg-[#2F5BEA]/22 border-[#2F5BEA] text-[#F4F1EA]'
+                      : 'bg-[#0D1016] border-[#F4F1EA]/12 text-[#8B8F96] hover:text-[#F4F1EA]'
+                  }`}
+                >
+                  <span
+                    className="w-3 h-3 rounded-full border border-white/25 shrink-0"
+                    style={{ backgroundColor: cfg.swatchCss }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{cfg.label.split(' ')[0]}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

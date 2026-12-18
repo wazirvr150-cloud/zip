@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { groundHeightAt } from './Terrain';
-import type { ObstacleCircle } from './VehiclePhysics';
+import { surfaceHeightAt } from './Surface';
+import type { ObstacleBox, ObstacleCircle } from './VehiclePhysics';
 import type { WorldDestination } from '../data/portfolioData';
 
 export type CameraDistancePreset = 'close' | 'standard' | 'far';
@@ -8,6 +8,7 @@ export type CameraDistancePreset = 'close' | 'standard' | 'far';
 export interface CameraRig {
   setDistancePreset: (preset: CameraDistancePreset) => void;
   addOrbitDelta: (deltaAzimuth: number, deltaPitch: number) => void;
+  addZoomDelta: (deltaDist: number) => void;
   resetOrbit: () => void;
   updateIntro: (dt: number, elapsed: number, vehicleX: number, vehicleZ: number) => void;
   updateChase: (
@@ -19,19 +20,31 @@ export interface CameraRig {
     speed: number,
     isBoosting: boolean,
     cinematicDest: WorldDestination | null,
-    obstacles?: readonly ObstacleCircle[]
+    obstacles?: readonly ObstacleCircle[],
+    boxObstacles?: readonly ObstacleBox[],
+    collisionImpact?: number
   ) => void;
   snapBehindVehicle: (vehicleX: number, vehicleY: number, vehicleZ: number, heading: number) => void;
 }
 
 const DISTANCE_MULT: Record<CameraDistancePreset, { dist: number; height: number }> = {
-  close: { dist: 6.9, height: 3.1 },
-  standard: { dist: 9.1, height: 3.9 },
-  far: { dist: 12.2, height: 5.0 },
+  close: { dist: 7.2, height: 3.15 },
+  standard: { dist: 9.4, height: 3.95 },
+  far: { dist: 12.6, height: 5.1 },
 };
 
 const _desiredPos = new THREE.Vector3();
 const _desiredTarget = new THREE.Vector3();
+
+function pointInsideBox(x: number, z: number, box: ObstacleBox, pad: number): boolean {
+  const cosR = Math.cos(-box.rotY);
+  const sinR = Math.sin(-box.rotY);
+  const dx = x - box.x;
+  const dz = z - box.z;
+  const lx = dx * cosR - dz * sinR;
+  const lz = dx * sinR + dz * cosR;
+  return Math.abs(lx) < box.halfW + pad && Math.abs(lz) < box.halfD + pad;
+}
 
 export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
   const currentPos = new THREE.Vector3(0, 4.2, 52);
@@ -39,10 +52,11 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
   let initialized = false;
   let distancePreset: CameraDistancePreset = 'standard';
 
-  // Orbit inspection state (active when stationary + user drags)
   let orbitActive = false;
   let orbitAzimuth = 0;
   let orbitPitch = 0.28;
+  let orbitZoomOffset = 0;
+  let trauma = 0;
 
   const setDistancePreset = (preset: CameraDistancePreset) => {
     distancePreset = preset;
@@ -51,13 +65,18 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
   const addOrbitDelta = (deltaAzimuth: number, deltaPitch: number) => {
     orbitActive = true;
     orbitAzimuth += deltaAzimuth;
-    orbitPitch = THREE.MathUtils.clamp(orbitPitch + deltaPitch, 0.1, 0.72);
+    orbitPitch = THREE.MathUtils.clamp(orbitPitch + deltaPitch, 0.08, 0.72);
+  };
+
+  const addZoomDelta = (deltaDist: number) => {
+    orbitZoomOffset = THREE.MathUtils.clamp(orbitZoomOffset + deltaDist, -2.5, 4.5);
   };
 
   const resetOrbit = () => {
     orbitActive = false;
     orbitAzimuth = 0;
     orbitPitch = 0.28;
+    orbitZoomOffset = 0;
   };
 
   const snapBehindVehicle = (
@@ -72,7 +91,10 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
     const cfg = DISTANCE_MULT[distancePreset];
     currentPos.set(
       vehicleX + backX * cfg.dist,
-      Math.max(vehicleY + cfg.height, groundHeightAt(vehicleX + backX * cfg.dist, vehicleZ + backZ * cfg.dist) + 1.6),
+      Math.max(
+        vehicleY + cfg.height,
+        surfaceHeightAt(vehicleX + backX * cfg.dist, vehicleZ + backZ * cfg.dist) + 1.6
+      ),
       vehicleZ + backZ * cfg.dist
     );
     currentTarget.set(vehicleX - backX * 4, vehicleY + 1.4, vehicleZ - backZ * 4);
@@ -84,10 +106,15 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
   };
 
   const updateIntro = (dt: number, elapsed: number, vehicleX: number, vehicleZ: number) => {
-    const vh = groundHeightAt(vehicleX, vehicleZ);
-    const sway = Math.sin(elapsed * 0.22) * 3.2;
-    _desiredPos.set(vehicleX - 6.8 + sway, vh + 2.85, vehicleZ + 7.4);
-    _desiredTarget.set(vehicleX + 0.8, vh + 1.35, vehicleZ - 14);
+    const vh = surfaceHeightAt(vehicleX, vehicleZ);
+    const orbitAngle = Math.sin(elapsed * 0.18) * 0.65 - 0.55;
+    const rad = 9.5;
+    _desiredPos.set(
+      vehicleX + Math.sin(orbitAngle) * rad,
+      vh + 2.65 + Math.sin(elapsed * 0.25) * 0.35,
+      vehicleZ + Math.cos(orbitAngle) * rad
+    );
+    _desiredTarget.set(vehicleX - 1.2, vh + 1.35, vehicleZ - 6.5);
 
     if (!initialized) {
       currentPos.copy(_desiredPos);
@@ -103,16 +130,13 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
     camera.lookAt(currentTarget);
   };
 
-  /**
-   * Collision-aware pull-in along the camera ray so terrain ridges or building walls
-   * never block the view of the vehicle.
-   */
   const resolveCameraOcclusion = (
     focusX: number,
     focusY: number,
     focusZ: number,
     desired: THREE.Vector3,
-    obstacles?: readonly ObstacleCircle[]
+    obstacles?: readonly ObstacleCircle[],
+    boxObstacles?: readonly ObstacleBox[]
   ) => {
     const dx = desired.x - focusX;
     const dy = desired.y - focusY;
@@ -121,23 +145,31 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
     if (totalLen < 2.2) return;
 
     let minScale = 1.0;
-    const steps = 6;
+    const steps = 8;
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const sx = focusX + dx * t;
       const sy = focusY + dy * t;
       const sz = focusZ + dz * t;
-      const groundY = groundHeightAt(sx, sz);
+      const groundY = surfaceHeightAt(sx, sz);
       if (sy < groundY + 1.25) {
         desired.y = Math.max(desired.y, groundY + 1.45);
       }
 
-      if (obstacles && s >= 2) {
-        for (let i = 0; i < obstacles.length; i++) {
-          const obs = obstacles[i];
-          // Check obstacle pillars up to reasonable roof height
-          if (obs.radius > 1.8 && Math.hypot(sx - obs.x, sz - obs.z) < obs.radius + 0.8) {
-            minScale = Math.min(minScale, Math.max(0.38, t - 0.12));
+      if (s >= 2) {
+        if (boxObstacles && sy < groundY + 4.8) {
+          for (let i = 0; i < boxObstacles.length; i++) {
+            if (pointInsideBox(sx, sz, boxObstacles[i], 0.75)) {
+              minScale = Math.min(minScale, Math.max(0.38, t - 0.1));
+            }
+          }
+        }
+        if (obstacles) {
+          for (let i = 0; i < obstacles.length; i++) {
+            const obs = obstacles[i];
+            if (obs.radius > 1.4 && Math.hypot(sx - obs.x, sz - obs.z) < obs.radius + 0.75) {
+              minScale = Math.min(minScale, Math.max(0.38, t - 0.1));
+            }
           }
         }
       }
@@ -145,7 +177,7 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
 
     if (minScale < 1.0) {
       desired.set(focusX + dx * minScale, focusY + dy * minScale, focusZ + dz * minScale);
-      const gY = groundHeightAt(desired.x, desired.z);
+      const gY = surfaceHeightAt(desired.x, desired.z);
       if (desired.y < gY + 1.4) desired.y = gY + 1.4;
     }
   };
@@ -159,10 +191,17 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
     speed: number,
     isBoosting: boolean,
     cinematicDest: WorldDestination | null,
-    obstacles?: readonly ObstacleCircle[]
+    obstacles?: readonly ObstacleCircle[],
+    boxObstacles?: readonly ObstacleBox[],
+    collisionImpact = 0
   ) => {
+    if (collisionImpact > 0.08) {
+      trauma = Math.min(1, trauma + collisionImpact * 0.65);
+    }
+    trauma = Math.max(0, trauma - dt * 2.1);
+
     if (cinematicDest) {
-      const dy = groundHeightAt(cinematicDest.x, cinematicDest.z);
+      const dy = surfaceHeightAt(cinematicDest.x, cinematicDest.z);
       _desiredPos.set(
         cinematicDest.x + cinematicDest.cameraOffset[0],
         dy + cinematicDest.cameraOffset[1],
@@ -174,57 +213,66 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
         cinematicDest.z + cinematicDest.lookOffset[2]
       );
     } else {
-      // Auto-blend out of orbit mode once vehicle begins driving
-      if (orbitActive && Math.abs(speed) > 1.2) {
+      if (orbitActive && Math.abs(speed) > 1.4) {
         orbitActive = false;
         orbitAzimuth = 0;
       }
 
       const cfg = DISTANCE_MULT[distancePreset];
       if (orbitActive) {
-        const orbitRadius = cfg.dist * 0.85;
+        const orbitRadius = Math.max(4.6, cfg.dist * 0.88 + orbitZoomOffset);
         const yaw = heading + orbitAzimuth;
         const ox = vehicleX + Math.sin(yaw) * Math.cos(orbitPitch) * orbitRadius;
         const oz = vehicleZ + Math.cos(yaw) * Math.cos(orbitPitch) * orbitRadius;
-        const oy = vehicleY + 1.3 + Math.sin(orbitPitch) * orbitRadius;
-        _desiredPos.set(ox, Math.max(oy, groundHeightAt(ox, oz) + 1.35), oz);
+        const oy = vehicleY + 1.35 + Math.sin(orbitPitch) * orbitRadius;
+        _desiredPos.set(ox, Math.max(oy, surfaceHeightAt(ox, oz) + 1.35), oz);
         _desiredTarget.set(vehicleX, vehicleY + 1.15, vehicleZ);
       } else {
         const backX = Math.sin(heading);
         const backZ = Math.cos(heading);
-        const speedRatio = Math.min(1, Math.abs(speed) / 28);
-        const followDist = cfg.dist + speedRatio * 1.9;
-        const followHeight = cfg.height + speedRatio * 0.65;
+        const speedRatio = Math.min(1, Math.abs(speed) / 30);
+        const followDist = Math.max(4.8, cfg.dist + orbitZoomOffset + speedRatio * 1.9);
+        const followHeight = cfg.height + speedRatio * 0.62;
 
         const rawX = vehicleX + backX * followDist;
         const rawZ = vehicleZ + backZ * followDist;
-        const groundUnderCam = groundHeightAt(rawX, rawZ);
-        const camY = Math.max(vehicleY + followHeight, groundUnderCam + 1.6);
+        const groundUnderCam = surfaceHeightAt(rawX, rawZ);
+        const desiredY = Math.max(vehicleY + followHeight, groundUnderCam + 1.85);
 
-        _desiredPos.set(rawX, camY, rawZ);
+        _desiredPos.set(rawX, desiredY, rawZ);
         _desiredTarget.set(
-          vehicleX - backX * (3.5 + speedRatio * 2.5),
+          vehicleX - backX * (3.2 + speedRatio * 2.1),
           vehicleY + 1.35,
-          vehicleZ - backZ * (3.5 + speedRatio * 2.5)
+          vehicleZ - backZ * (3.2 + speedRatio * 2.1)
         );
       }
 
-      resolveCameraOcclusion(vehicleX, vehicleY + 1.4, vehicleZ, _desiredPos, obstacles);
+      resolveCameraOcclusion(
+        vehicleX,
+        vehicleY + 1.25,
+        vehicleZ,
+        _desiredPos,
+        obstacles,
+        boxObstacles
+      );
     }
 
-    const posAlpha = 1 - Math.exp(-(cinematicDest ? 3.2 : 6.0) * dt);
-    const lookAlpha = 1 - Math.exp(-(cinematicDest ? 3.6 : 7.8) * dt);
+    const posAlpha = 1 - Math.exp(-(cinematicDest ? 3.4 : orbitActive ? 8.5 : 5.8) * dt);
+    const targetAlpha = 1 - Math.exp(-(cinematicDest ? 3.8 : 9.2) * dt);
     currentPos.lerp(_desiredPos, posAlpha);
-    currentTarget.lerp(_desiredTarget, lookAlpha);
+    currentTarget.lerp(_desiredTarget, targetAlpha);
 
-    camera.position.copy(currentPos);
+    const shake = trauma * trauma * 0.24;
+    camera.position.set(
+      currentPos.x + (Math.random() - 0.5) * shake,
+      currentPos.y + (Math.random() - 0.5) * shake * 0.65,
+      currentPos.z + (Math.random() - 0.5) * shake
+    );
     camera.lookAt(currentTarget);
 
-    const targetFov = cinematicDest
-      ? 50
-      : 55 + (isBoosting ? 6.5 : 0) + Math.min(4.5, Math.abs(speed) * 0.14);
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 5, dt);
+    const desiredFov = cinematicDest ? 50 : isBoosting ? 64 : 56 + Math.min(5, Math.abs(speed) * 0.16);
+    if (Math.abs(camera.fov - desiredFov) > 0.05) {
+      camera.fov += (desiredFov - camera.fov) * (1 - Math.exp(-5.0 * dt));
       camera.updateProjectionMatrix();
     }
   };
@@ -232,6 +280,7 @@ export function createFollowCamera(camera: THREE.PerspectiveCamera): CameraRig {
   return {
     setDistancePreset,
     addOrbitDelta,
+    addZoomDelta,
     resetOrbit,
     updateIntro,
     updateChase,

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "activeAsset": "cyber-pickup",
+  "externalOverrideUrl": null,
+  "fallbackGlbUrl": "/models/vehicles/cyber-pickup.glb",
+  "calibration": {
+    "targetLengthMeters": 4.65,
+    "forwardAxis": "-Z",
+    "preserveMaterials": false
+  },
+  "attribution": {
+    "source": "Original Procedural Geometry (src/world/CyberPickupModel.ts -> scripts/exportCyberPickup.ts)",
+    "externalDccAssetIntegrated": false,
+    "license": "Project Original (no third-party trademarks or redistributable DCC binary included)",
+    "dropInInstructions": "Place a properly licensed external GLB vehicle at public/models/vehicles/external-cybertruck.glb and set externalOverrideUrl to '/models/vehicles/external-cybertruck.glb' to enable automatic normalization, wheel rigging, and PBR material binding."
+  }
+}

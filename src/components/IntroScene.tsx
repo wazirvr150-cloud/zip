@@ -1,39 +1,67 @@
 import { useEffect } from 'react';
-import { ArrowRight, Compass, LayoutGrid } from 'lucide-react';
-import { PORTFOLIO_PROFILE } from '../data/portfolioData';
+import {
+  ArrowRight,
+  CarFront,
+  Compass,
+  HelpCircle,
+  LayoutGrid,
+  Play,
+  Settings,
+} from 'lucide-react';
+import { PORTFOLIO_PROFILE, WORLD_DESTINATIONS } from '../data/portfolioData';
+import type { SavedExpeditionState } from '../utils/saveProgress';
 
 interface IntroSceneProps {
-  onEnterWorld: () => void;
+  savedProgress: SavedExpeditionState | null;
+  modalOpen: boolean;
+  onNewExpedition: () => void;
+  onContinue: () => void;
+  onOpenGarage: () => void;
   onViewPortfolio: () => void;
+  onOpenSettings: () => void;
+  onOpenHowToPlay: () => void;
 }
 
-export default function IntroScene({ onEnterWorld, onViewPortfolio }: IntroSceneProps) {
+export default function IntroScene({
+  savedProgress,
+  modalOpen,
+  onNewExpedition,
+  onContinue,
+  onOpenGarage,
+  onViewPortfolio,
+  onOpenSettings,
+  onOpenHowToPlay,
+}: IntroSceneProps) {
   useEffect(() => {
+    if (modalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
-        onEnterWorld();
+        if (savedProgress) onContinue();
+        else onNewExpedition();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onEnterWorld]);
+  }, [modalOpen, onContinue, onNewExpedition, savedProgress]);
+
+  const savedCount = savedProgress?.visitedIds.length ?? 0;
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none">
-      {/* Soft left gradient scrim over live 3D winter world (zero backdrop-blur for WebGL perf) */}
+      {/* Left gradient scrim preserving live 3D Cybertruck & alpine backdrop on the right */}
       <div
-        className="absolute inset-0 bg-gradient-to-r from-[#08090A]/90 via-[#08090A]/52 to-transparent pointer-events-none"
+        className="absolute inset-0 bg-gradient-to-r from-[#08090A]/92 via-[#08090A]/54 to-transparent pointer-events-none"
         aria-hidden="true"
       />
 
       {/* Top identity bar */}
-      <div className="relative z-10 px-6 sm:px-10 pt-7 flex items-center justify-between">
+      <div className="relative z-10 px-6 sm:px-10 pt-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          {/* Bespoke inline SVG crest emblem */}
+          {/* Bespoke inline SVG alpine crest emblem */}
           <svg
-            width="36"
-            height="36"
+            width="38"
+            height="38"
             viewBox="0 0 36 36"
             fill="none"
             aria-hidden="true"
@@ -47,7 +75,7 @@ export default function IntroScene({ onEnterWorld, onViewPortfolio }: IntroScene
               rx="8"
               fill="#0D1016"
               stroke="#F4F1EA"
-              strokeOpacity="0.2"
+              strokeOpacity="0.22"
             />
             <path
               d="M7 25L15.5 11L21 19.5L24.5 14.5L29 25H7Z"
@@ -57,9 +85,14 @@ export default function IntroScene({ onEnterWorld, onViewPortfolio }: IntroScene
             />
             <circle cx="25.5" cy="10" r="2" fill="#2F5BEA" />
           </svg>
-          <span className="font-mono-num text-xs tracking-[0.22em] text-[#8B8F96] uppercase">
-            {PORTFOLIO_PROFILE.monogram}
-          </span>
+          <div>
+            <span className="block font-mono-num text-xs tracking-[0.22em] text-[#F4F1EA] uppercase">
+              {PORTFOLIO_PROFILE.monogram}
+            </span>
+            <span className="block text-[11px] text-[#8B8F96] truncate">
+              {PORTFOLIO_PROFILE.fullName}
+            </span>
+          </div>
         </div>
 
         <button
@@ -68,60 +101,121 @@ export default function IntroScene({ onEnterWorld, onViewPortfolio }: IntroScene
           className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0D1016]/90 hover:bg-[#161B24] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors"
         >
           <LayoutGrid className="w-3.5 h-3.5 text-[#2F5BEA]" />
-          <span>Skip to Portfolio</span>
+          <span>PORTFOLIO</span>
         </button>
       </div>
 
-      {/* Main Focal Lockup (left third, calm negative space) */}
-      <main className="relative z-10 px-6 sm:px-10 lg:px-14 max-w-2xl my-auto py-8">
+      {/* Main Game Title Lockup (left third, calm negative space) */}
+      <main className="relative z-10 px-6 sm:px-10 lg:px-14 max-w-xl my-auto py-6">
         <div className="space-y-5 pointer-events-auto">
-          <div className="space-y-2">
-            <p className="text-xs uppercase tracking-[0.2em] text-[#2F5BEA] font-semibold">
-              Interactive 3D Portfolio Expedition
+          <div className="space-y-1.5">
+            <p className="font-mono-num text-xs uppercase tracking-[0.24em] text-[#2F5BEA] font-semibold">
+              VARUN&apos;S EXPEDITION
             </p>
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] leading-[1.08] text-[#F4F1EA] text-balance">
-              {PORTFOLIO_PROFILE.fullName}
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] leading-[1.04] tracking-tight text-[#F4F1EA]">
+              WINTER WORLD
             </h1>
+            <p className="text-sm sm:text-base text-[#F4F1EA]/88 font-medium pt-1">
+              {PORTFOLIO_PROFILE.headline}
+            </p>
           </div>
 
-          <p className="text-base sm:text-lg text-[#F4F1EA]/90 font-medium max-w-xl leading-relaxed">
-            {PORTFOLIO_PROFILE.headline}
+          <p className="text-xs sm:text-sm text-[#8B8F96] max-w-md leading-relaxed">
+            Explore eight alpine destinations across code, UI/UX craft, live builds, creative writing, and music studio interiors in an electric pickup.
           </p>
 
-          <p className="text-sm sm:text-[15px] text-[#8B8F96] max-w-lg leading-relaxed">
-            {PORTFOLIO_PROFILE.introSummary} Drive the winter mountain circuit to discover eight destinations across identity, skills, experience, live projects, hobbies, case studies, and credentials.
-          </p>
+          {/* Primary Menu Actions */}
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              {savedProgress ? (
+                <>
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={onContinue}
+                    className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#2F5BEA] hover:bg-[#3A68F7] text-[#F4F1EA] text-sm font-semibold tracking-wide transition-colors shadow-lg focus-visible:outline-2 focus-visible:outline-[#F4F1EA]"
+                  >
+                    <Play className="w-4 h-4" />
+                    <span>
+                      CONTINUE ({savedCount}/{WORLD_DESTINATIONS.length})
+                    </span>
+                  </button>
 
-          <div className="flex flex-wrap items-center gap-3.5 pt-2">
-            <button
-              type="button"
-              data-start="true"
-              onClick={onEnterWorld}
-              className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#2F5BEA] hover:bg-[#3A68F7] text-[#F4F1EA] text-sm font-semibold tracking-wide transition-colors shadow-lg focus-visible:outline-2 focus-visible:outline-[#F4F1EA]"
-            >
-              <Compass className="w-4 h-4" />
-              <span>ENTER THE WORLD</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+                  <button
+                    type="button"
+                    onClick={onNewExpedition}
+                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-[#0D1016]/90 hover:bg-[#171C26] border border-[#F4F1EA]/18 text-[#F4F1EA] text-sm font-medium tracking-wide transition-colors"
+                  >
+                    <Compass className="w-4 h-4 text-[#2F5BEA]" />
+                    <span>NEW EXPEDITION</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={onNewExpedition}
+                    className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#2F5BEA] hover:bg-[#3A68F7] text-[#F4F1EA] text-sm font-semibold tracking-wide transition-colors shadow-lg focus-visible:outline-2 focus-visible:outline-[#F4F1EA]"
+                  >
+                    <Compass className="w-4 h-4" />
+                    <span>NEW EXPEDITION</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
 
-            <button
-              type="button"
-              onClick={onViewPortfolio}
-              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-[#0D1016]/90 hover:bg-[#171C26] border border-[#F4F1EA]/18 text-[#F4F1EA] text-sm font-medium tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-[#2F5BEA]"
-            >
-              <span>VIEW PORTFOLIO</span>
-            </button>
+                  <button
+                    type="button"
+                    disabled
+                    aria-label="Continue (no saved expedition yet)"
+                    className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl bg-[#0D1016]/65 border border-[#F4F1EA]/10 text-[#8B8F96]/60 text-sm font-medium cursor-not-allowed"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>CONTINUE</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Secondary Game Options */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onOpenGarage}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0D1016]/88 hover:bg-[#171C26] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors"
+              >
+                <CarFront className="w-3.5 h-3.5 text-[#2F5BEA]" />
+                <span>VEHICLE GARAGE</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0D1016]/88 hover:bg-[#171C26] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors"
+              >
+                <Settings className="w-3.5 h-3.5 text-[#8B8F96]" />
+                <span>SETTINGS</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenHowToPlay}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0D1016]/88 hover:bg-[#171C26] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-[#8B8F96]" />
+                <span>HOW TO PLAY</span>
+              </button>
+            </div>
           </div>
         </div>
       </main>
 
-      {/* Bottom single-line control hint */}
-      <div className="relative z-10 px-6 sm:px-10 pt-8 pb-6 bg-gradient-to-t from-[#08090A]/85 via-[#08090A]/45 to-transparent flex flex-wrap items-center justify-between gap-4 text-xs text-[#F4F1EA]/80">
+      {/* Single flat bottom control line */}
+      <div className="relative z-10 px-6 sm:px-10 pt-8 pb-5 bg-gradient-to-t from-[#08090A]/85 via-[#08090A]/40 to-transparent flex flex-wrap items-center justify-between gap-4 text-xs text-[#F4F1EA]/80">
         <p className="tracking-wide">
-          WASD / Arrows Drive · Space Handbrake · Shift Boost · E Interact · Esc Pause
+          WASD / Arrows Drive · Space Brake · Shift Boost · E Exhibit · F Walk Inside · Esc Pause
         </p>
         <p className="hidden sm:block text-[#F4F1EA]">
-          Press Enter to start driving
+          {savedProgress ? 'Press Enter to continue expedition' : 'Press Enter to start driving'}
         </p>
       </div>
     </div>

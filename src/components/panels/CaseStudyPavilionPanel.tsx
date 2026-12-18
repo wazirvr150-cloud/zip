@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { ArrowUpRight, BookMarked, FolderOpen, Layers } from 'lucide-react';
+import { ArrowUpRight, BookMarked, DoorOpen, FolderOpen, Layers } from 'lucide-react';
 import { CASE_STUDIES, type CaseStudyEntry } from '../../data/caseStudiesData';
 
 interface CaseStudyPavilionPanelProps {
   onOpenCaseStudy?: (slug: string) => void;
   onOpenCaseStudyIndex?: () => void;
+  onWalkInside?: () => void;
 }
 
 export default function CaseStudyPavilionPanel({
   onOpenCaseStudy,
   onOpenCaseStudyIndex,
+  onWalkInside,
 }: CaseStudyPavilionPanelProps) {
   const [selectedSlug, setSelectedSlug] = useState<string>(CASE_STUDIES[0]?.slug || '');
   const selected: CaseStudyEntry | undefined = CASE_STUDIES.find((c) => c.slug === selectedSlug) || CASE_STUDIES[0];
@@ -38,14 +40,26 @@ export default function CaseStudyPavilionPanel({
         <p className="text-sm text-[#8B8F96]">
           An architectural exhibition pavilion built to preserve standalone interactive HTML case studies in their original design, layout, and styling.
         </p>
-        <button
-          type="button"
-          onClick={handleOpenIndex}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#141821] hover:bg-[#1E2431] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors shrink-0"
-        >
-          <FolderOpen className="w-3.5 h-3.5 text-[#2F5BEA]" />
-          <span>Case Study Index</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onWalkInside && (
+            <button
+              type="button"
+              onClick={onWalkInside}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2F5BEA] hover:bg-[#3A68F7] text-xs font-medium text-[#F4F1EA] transition-colors"
+            >
+              <DoorOpen className="w-3.5 h-3.5" />
+              <span>Walk Inside Pavilion</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenIndex}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#141821] hover:bg-[#1E2431] border border-[#F4F1EA]/15 text-xs font-medium text-[#F4F1EA] transition-colors"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#2F5BEA]" />
+            <span>Case Study Index</span>
+          </button>
+        </div>
       </div>
 
       {CASE_STUDIES.length === 0 ? (

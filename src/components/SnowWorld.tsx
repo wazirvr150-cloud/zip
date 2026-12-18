@@ -1,16 +1,25 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WORLD_DESTINATIONS, type DestinationId, type WorldDestination } from '../data/portfolioData';
-import { buildTerrain, groundHeightAt } from '../world/Terrain';
+import { buildTerrain } from '../world/Terrain';
+import { surfaceHeightAt, type DrivingSurface } from '../world/Surface';
 import { buildRoadNetwork } from '../world/Roads';
 import { buildEnvironment, type AtmospherePreset } from '../world/Environment';
 import { buildVehicle } from '../world/Vehicle';
+import { type VehicleFinishId } from '../world/CyberPickupModel';
 import { createFollowCamera, type CameraDistancePreset } from '../world/FollowCamera';
 import { buildSnowParticles, type GraphicsQuality } from '../world/SnowParticles';
 import { buildLocationTriggers } from '../world/LocationTrigger';
+import { buildWorldDestinations } from '../world/WorldNavigation';
 import {
   createInitialVehicleState,
   stepVehiclePhysics,
+  type GearMode,
   type VehicleInputState,
   type VehicleState,
 } from '../world/VehiclePhysics';
@@ -22,24 +31,41 @@ export interface HudTelemetry {
   heading: number;
   speedKmh: number;
   boostEnergy: number;
+  gear: GearMode;
+  surface: DrivingSurface;
+  isBoosting: boolean;
+  isBraking: boolean;
   nearest: WorldDestination;
   distance: number;
   activeTrigger: WorldDestination | null;
+  canEnterInterior: boolean;
 }
 
 export interface WorldController {
   resetVehicle: () => void;
   focusDestination: (id: DestinationId) => void;
+  setPose: (x: number, z: number, heading: number) => void;
+  getPose: () => { x: number; z: number; heading: number };
   setTouchInput: (key: keyof VehicleInputState, pressed: boolean) => void;
 }
 
+export type SnowWorldMode =
+  | 'intro'
+  | 'playing'
+  | 'paused'
+  | 'panel'
+  | 'portfolio'
+  | 'garage'
+  | 'interior';
+
 interface SnowWorldProps {
-  mode: 'intro' | 'playing' | 'paused' | 'panel' | 'portfolio';
+  mode: SnowWorldMode;
   activeDestinationId: DestinationId | null;
   visitedIds: ReadonlySet<DestinationId>;
   quality: GraphicsQuality;
   atmosphere: AtmospherePreset;
   cameraDistance: CameraDistancePreset;
+  vehicleFinish: VehicleFinishId;
   headlightsOn: boolean;
   snowEnabled: boolean;
   reducedMotion: boolean;
@@ -47,6 +73,7 @@ interface SnowWorldProps {
   controllerRef: React.MutableRefObject<WorldController | null>;
   onTelemetry: (telemetry: HudTelemetry) => void;
   onInteract: (dest: WorldDestination) => void;
+  onEnterInterior?: (dest: WorldDestination) => void;
   onTogglePause: () => void;
   onWebGLUnavailable: () => void;
 }
@@ -66,6 +93,10 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function hasWalkableInterior(id: DestinationId | undefined | null): boolean {
+  return id === 'hobbies' || id === 'case-studies';
+}
+
 export default function SnowWorld({
   mode,
   activeDestinationId,
@@ -73,6 +104,7 @@ export default function SnowWorld({
   quality,
   atmosphere,
   cameraDistance,
+  vehicleFinish,
   headlightsOn,
   snowEnabled,
   reducedMotion,
@@ -80,23 +112,25 @@ export default function SnowWorld({
   controllerRef,
   onTelemetry,
   onInteract,
+  onEnterInterior,
   onTogglePause,
   onWebGLUnavailable,
 }: SnowWorldProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
-  // Store reactive props in refs so WebGLRenderer and Scene mount once without teardown
   const modeRef = useRef(mode);
   const activeDestRef = useRef(activeDestinationId);
   const visitedRef = useRef(visitedIds);
   const qualityRef = useRef(quality);
   const atmosphereRef = useRef(atmosphere);
   const cameraDistanceRef = useRef(cameraDistance);
+  const finishRef = useRef(vehicleFinish);
   const headlightsRef = useRef(headlightsOn);
   const snowEnabledRef = useRef(snowEnabled);
   const reducedMotionRef = useRef(reducedMotion);
   const onTelemetryRef = useRef(onTelemetry);
   const onInteractRef = useRef(onInteract);
+  const onEnterInteriorRef = useRef(onEnterInterior);
   const onTogglePauseRef = useRef(onTogglePause);
   const onWebGLUnavailableRef = useRef(onWebGLUnavailable);
 
@@ -106,11 +140,13 @@ export default function SnowWorld({
   qualityRef.current = quality;
   atmosphereRef.current = atmosphere;
   cameraDistanceRef.current = cameraDistance;
+  finishRef.current = vehicleFinish;
   headlightsRef.current = headlightsOn;
   snowEnabledRef.current = snowEnabled;
   reducedMotionRef.current = reducedMotion;
   onTelemetryRef.current = onTelemetry;
   onInteractRef.current = onInteract;
+  onEnterInteriorRef.current = onEnterInterior;
   onTogglePauseRef.current = onTogglePause;
   onWebGLUnavailableRef.current = onWebGLUnavailable;
 
@@ -130,6 +166,9 @@ export default function SnowWorld({
       return;
     }
 
+    const initW = container.clientWidth || window.innerWidth;
+    const initH = container.clientHeight || window.innerHeight;
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -138,7 +177,7 @@ export default function SnowWorld({
     );
     renderer.shadowMap.enabled = !isSoftwareGl && qualityRef.current !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    renderer.setSize(initW, initH);
 
     container.appendChild(renderer.domElement);
 
@@ -149,16 +188,11 @@ export default function SnowWorld({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      56,
-      (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight),
-      0.2,
-      360
-    );
+    const camera = new THREE.PerspectiveCamera(56, initW / initH, 0.2, 420);
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
-    // Build modular 3D world
+    // Build modular 3D open world
     const terrain = buildTerrain(scene, maxAnisotropy);
     const roads = buildRoadNetwork(scene, maxAnisotropy);
     const env = buildEnvironment(
@@ -170,13 +204,46 @@ export default function SnowWorld({
       atmosphereRef.current
     );
     const destinations = buildLocationTriggers(scene);
-    const navWorld = buildWorldDestinationsSafe(scene, isSoftwareGl);
-    const vehicle = buildVehicle(scene, isSoftwareGl);
+    const navWorld = buildWorldDestinations(scene, isSoftwareGl);
+    const vehicle = buildVehicle(scene, isSoftwareGl, maxAnisotropy, finishRef.current);
     const snow = buildSnowParticles(scene, qualityRef.current);
     const camRig = createFollowCamera(camera);
     camRig.setDistancePreset(cameraDistanceRef.current);
 
-    const allObstacles = [...env.obstacles, ...navWorld.obstacles];
+    const allCircleObstacles = [...env.obstacles, ...navWorld.obstacles];
+    const allBoxObstacles = navWorld.boxObstacles;
+
+    // Optional GPU post-processing pipeline (SSAO on High + subtle high-threshold Bloom)
+    let composer: EffectComposer | null = null;
+    let ssaoPass: SSAOPass | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+
+    if (!isSoftwareGl) {
+      try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+
+        ssaoPass = new SSAOPass(scene, camera, initW, initH);
+        ssaoPass.kernelRadius = 6;
+        ssaoPass.minDistance = 0.005;
+        ssaoPass.maxDistance = 0.08;
+        ssaoPass.enabled = qualityRef.current === 'high';
+        composer.addPass(ssaoPass);
+
+        bloomPass = new UnrealBloomPass(
+          new THREE.Vector2(Math.floor(initW / 2), Math.floor(initH / 2)),
+          0.26, // subtle, restrained glow
+          0.35,
+          0.92 // high threshold so snow stays crisp without glowing
+        );
+        bloomPass.enabled = qualityRef.current !== 'low';
+        composer.addPass(bloomPass);
+
+        composer.addPass(new OutputPass());
+      } catch {
+        composer = null;
+      }
+    }
 
     let vehicleState: VehicleState = createInitialVehicleState();
     const keyInput: VehicleInputState = {
@@ -220,46 +287,54 @@ export default function SnowWorld({
       clearAllInputs();
       camRig.snapBehindVehicle(
         vehicleState.x,
-        groundHeightAt(vehicleState.x, vehicleState.z),
+        surfaceHeightAt(vehicleState.x, vehicleState.z),
         vehicleState.z,
         vehicleState.heading
       );
     };
 
-    const focusDestination = (id: DestinationId) => {
-      const dest = WORLD_DESTINATIONS.find((d) => d.id === id);
-      if (!dest) return;
-      // Place vehicle neatly on the approach side of the destination trigger ring facing the landmark
-      const angleToCenter = Math.atan2(-dest.x, -dest.z);
-      const offsetDist = Math.max(3.5, dest.triggerRadius * 0.65);
-      const vx = dest.x + Math.sin(angleToCenter) * offsetDist;
-      const vz = dest.z + Math.cos(angleToCenter) * offsetDist;
-      const heading = Math.atan2(vx - dest.x, vz - dest.z);
+    const setPose = (x: number, z: number, heading: number) => {
       vehicleState = {
         ...createInitialVehicleState(),
-        x: vx,
-        z: vz,
+        x,
+        z,
         heading,
         speed: 0,
       };
+      vehicle.resetTracks();
       clearAllInputs();
-      camRig.snapBehindVehicle(vx, groundHeightAt(vx, vz), vz, heading);
+      camRig.snapBehindVehicle(x, surfaceHeightAt(x, z), z, heading);
+    };
+
+    const focusDestination = (id: DestinationId) => {
+      const dest = WORLD_DESTINATIONS.find((d) => d.id === id);
+      if (!dest) return;
+      const angleToCenter = Math.atan2(-dest.x, -dest.z);
+      const offsetDist = Math.max(3.8, dest.triggerRadius * 0.65);
+      const vx = dest.x + Math.sin(angleToCenter) * offsetDist;
+      const vz = dest.z + Math.cos(angleToCenter) * offsetDist;
+      const heading = Math.atan2(vx - dest.x, vz - dest.z);
+      setPose(vx, vz, heading);
     };
 
     controllerRef.current = {
       resetVehicle,
       focusDestination,
+      setPose,
+      getPose: () => ({
+        x: vehicleState.x,
+        z: vehicleState.z,
+        heading: vehicleState.heading,
+      }),
       setTouchInput: (k, pressed) => {
         touchInput[k] = pressed;
       },
     };
 
-    // Pre-warm shaders on GPU
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
-    // Window keyboard controls
     const isTypingInForm = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return false;
@@ -313,6 +388,18 @@ export default function SnowWorld({
             onInteractRef.current(currentTriggerDest);
           }
           break;
+        case 'KeyF':
+          if (
+            !e.repeat &&
+            currentTriggerDest &&
+            hasWalkableInterior(currentTriggerDest.id) &&
+            onEnterInteriorRef.current
+          ) {
+            e.preventDefault();
+            clearAllInputs();
+            onEnterInteriorRef.current(currentTriggerDest);
+          }
+          break;
       }
     };
 
@@ -354,12 +441,13 @@ export default function SnowWorld({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      if (modeRef.current !== 'portfolio') {
+      composer?.setSize(w, h);
+      bloomPass?.resolution.set(Math.floor(w / 2), Math.floor(h / 2));
+      if (modeRef.current === 'playing' || modeRef.current === 'intro' || modeRef.current === 'panel') {
         renderer.render(scene, camera);
       }
     };
 
-    // Pointer drag orbit inspection when stationary
     let isOrbitDragging = false;
     let lastPtrX = 0;
     let lastPtrY = 0;
@@ -384,19 +472,25 @@ export default function SnowWorld({
       isOrbitDragging = false;
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (modeRef.current !== 'playing') return;
+      camRig.addZoomDelta(e.deltaY * 0.004);
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onVisibilityOrBlur);
     document.addEventListener('visibilitychange', onVisibilityOrBlur);
     window.addEventListener('resize', onResize);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
 
-    // Sync quality, atmosphere, and camera distance changes without recreating WebGL context
     let lastAppliedQuality: GraphicsQuality = qualityRef.current;
     let lastAppliedAtmosphere: AtmospherePreset = atmosphereRef.current;
     let lastAppliedCameraDistance: CameraDistancePreset = cameraDistanceRef.current;
+    let lastAppliedFinish: VehicleFinishId = finishRef.current;
 
     let frameId = 0;
     let disposed = false;
@@ -436,7 +530,6 @@ export default function SnowWorld({
 
       const curMode = modeRef.current;
 
-      // Apply quality, atmosphere & camera distance updates on change
       if (lastAppliedQuality !== qualityRef.current) {
         lastAppliedQuality = qualityRef.current;
         env.setQuality(lastAppliedQuality, isSoftwareGl);
@@ -446,6 +539,8 @@ export default function SnowWorld({
             ? 1
             : Math.min(window.devicePixelRatio || 1, lastAppliedQuality === 'low' ? 1.25 : 2)
         );
+        if (ssaoPass) ssaoPass.enabled = lastAppliedQuality === 'high';
+        if (bloomPass) bloomPass.enabled = lastAppliedQuality !== 'low';
       }
 
       if (lastAppliedAtmosphere !== atmosphereRef.current) {
@@ -458,19 +553,27 @@ export default function SnowWorld({
         camRig.setDistancePreset(lastAppliedCameraDistance);
       }
 
-      if (prevMode === 'intro' && curMode === 'playing') {
+      if (lastAppliedFinish !== finishRef.current) {
+        lastAppliedFinish = finishRef.current;
+        vehicle.setFinish(lastAppliedFinish);
+      }
+
+      if (
+        (prevMode === 'intro' || prevMode === 'garage' || prevMode === 'interior') &&
+        curMode === 'playing'
+      ) {
         clearAllInputs();
         camRig.snapBehindVehicle(
           vehicleState.x,
-          groundHeightAt(vehicleState.x, vehicleState.z),
+          surfaceHeightAt(vehicleState.x, vehicleState.z),
           vehicleState.z,
           vehicleState.heading
         );
       }
       prevMode = curMode;
 
-      // Skip rendering when full-screen conventional portfolio view is open
-      if (curMode === 'portfolio') {
+      // Suspend outdoor WebGL render while full-screen Portfolio, Garage, or Interior WebGL view is active
+      if (curMode === 'portfolio' || curMode === 'garage' || curMode === 'interior') {
         if (isSoftwareGl) frameId = window.setTimeout(tick, 180);
         else frameId = requestAnimationFrame(tick);
         return;
@@ -489,19 +592,30 @@ export default function SnowWorld({
           handbrake: keyInput.handbrake || touchInput.handbrake,
           boost: keyInput.boost || touchInput.boost,
         };
-        vehicleState = stepVehiclePhysics(vehicleState, combinedInput, dt, allObstacles);
+        vehicleState = stepVehiclePhysics(
+          vehicleState,
+          combinedInput,
+          dt,
+          allCircleObstacles,
+          undefined,
+          allBoxObstacles
+        );
+        if (vehicleState.collisionImpact > 0.14) {
+          audioManager.playCollisionThud(vehicleState.collisionImpact);
+        }
       } else if (curMode === 'panel') {
-        // Gentle coast to zero if opened while moving
         vehicleState = stepVehiclePhysics(
           vehicleState,
           { forward: false, backward: false, left: false, right: false, handbrake: true, boost: false },
           dt,
-          allObstacles
+          allCircleObstacles,
+          undefined,
+          allBoxObstacles
         );
       }
 
-      const vehicleY = groundHeightAt(vehicleState.x, vehicleState.z);
-      vehicle.update(vehicleState, dt, headlightsRef.current);
+      const vehicleY = surfaceHeightAt(vehicleState.x, vehicleState.z);
+      vehicle.update(vehicleState, dt, headlightsRef.current, env.getHeadlightScale());
 
       const triggerInfo = destinations.update(
         vehicleState.x,
@@ -528,7 +642,9 @@ export default function SnowWorld({
           vehicleState.speed,
           vehicleState.isBoosting,
           activePanelDest,
-          allObstacles
+          allCircleObstacles,
+          allBoxObstacles,
+          vehicleState.collisionImpact
         );
       }
 
@@ -537,11 +653,18 @@ export default function SnowWorld({
       }
 
       env.update(reducedMotionRef.current ? 0 : elapsed, vehicleState.x, vehicleState.z);
-      audioManager.updateDriving(curMode === 'playing' ? vehicleState.speed : 0, vehicleState.isBoosting);
+      audioManager.updateDriving(
+        curMode === 'playing' ? vehicleState.speed : 0,
+        vehicleState.isBoosting,
+        vehicleState.surface
+      );
 
-      renderer.render(scene, camera);
+      if (composer && !isSoftwareGl && qualityRef.current !== 'low') {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
 
-      // Throttled HUD telemetry updates (<= 10Hz + immediate on trigger transition)
       const triggerId = triggerInfo.activeTrigger?.id ?? null;
       if (now - lastHudEmit > 100 || triggerId !== lastTriggerId) {
         lastHudEmit = now;
@@ -552,9 +675,14 @@ export default function SnowWorld({
           heading: vehicleState.heading,
           speedKmh: Math.round(Math.abs(vehicleState.speed) * 3.6),
           boostEnergy: vehicleState.boostEnergy,
+          gear: vehicleState.gear,
+          surface: vehicleState.surface,
+          isBoosting: vehicleState.isBoosting,
+          isBraking: vehicleState.isBraking,
           nearest: triggerInfo.nearest,
           distance: Math.round(triggerInfo.distance),
           activeTrigger: triggerInfo.activeTrigger,
+          canEnterInterior: hasWalkableInterior(triggerInfo.activeTrigger?.id),
         });
       }
 
@@ -580,10 +708,12 @@ export default function SnowWorld({
       document.removeEventListener('visibilitychange', onVisibilityOrBlur);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
 
+      composer?.dispose();
       terrain.dispose();
       roads.dispose();
       env.dispose();
@@ -605,10 +735,4 @@ export default function SnowWorld({
       className="fixed inset-0 z-0 w-full h-full overflow-hidden bg-[#08090A]"
     />
   );
-}
-
-// Helper import placed cleanly so buildWorldDestinations is bundled directly
-import { buildWorldDestinations } from '../world/WorldNavigation';
-function buildWorldDestinationsSafe(scene: THREE.Scene, isSoftwareGl: boolean) {
-  return buildWorldDestinations(scene, isSoftwareGl);
 }

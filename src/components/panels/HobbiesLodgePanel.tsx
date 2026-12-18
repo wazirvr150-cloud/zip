@@ -1,15 +1,23 @@
 import { useState } from 'react';
-import { BookOpen, ExternalLink, Headphones, Music, PenTool, Play } from 'lucide-react';
+import { BookOpen, DoorOpen, ExternalLink, Headphones, Music, PenTool, Play } from 'lucide-react';
 import {
   MUSIC_CORNER_DATA,
   parseYouTubeUrl,
   STORY_WRITING_CORNER_DATA,
 } from '../../data/hobbiesData';
 
-type HobbyCorner = 'writings' | 'music' | 'story-writing';
+export type HobbyCorner = 'writings' | 'music' | 'story-writing';
 
-export default function HobbiesLodgePanel() {
-  const [corner, setCorner] = useState<HobbyCorner>('writings');
+interface HobbiesLodgePanelProps {
+  initialCorner?: HobbyCorner;
+  onWalkInside?: () => void;
+}
+
+export default function HobbiesLodgePanel({
+  initialCorner = 'writings',
+  onWalkInside,
+}: HobbiesLodgePanelProps) {
+  const [corner, setCorner] = useState<HobbyCorner>(initialCorner);
   const [selectedVideoId, setSelectedVideoId] = useState<string>(
     MUSIC_CORNER_DATA.featuredTracks[0]?.videoId || ''
   );
@@ -23,10 +31,20 @@ export default function HobbiesLodgePanel() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-sm text-[#8B8F96]">
           A peaceful lakeside retreat overlooking the frozen water—dedicated to creative storytelling, music exploration, and quiet writing.
         </p>
+        {onWalkInside && (
+          <button
+            type="button"
+            onClick={onWalkInside}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2F5BEA] hover:bg-[#3A68F7] text-xs font-medium text-[#F4F1EA] transition-colors shrink-0"
+          >
+            <DoorOpen className="w-3.5 h-3.5" />
+            <span>Walk Inside 3D Lodge</span>
+          </button>
+        )}
       </div>
 
       {/* Three Lodge Experiences */}
