@@ -167,7 +167,10 @@ export function getRoadProximity(x: number, z: number): RoadProximityInfo {
 }
 
 export function isOnFrozenLakeIce(x: number, z: number): boolean {
-  return getFrozenLakeNormalizedRadiusSq(x, z) <= FROZEN_LAKE_ICE_R2;
+  // The visible ice disc is inset to 88% of the lake radii. Keep physics and
+  // traction inside that same footprint so the snowy shoreline never behaves like ice.
+  const visibleIceRadiusSq = FROZEN_LAKE_ICE_R2 * 0.88 * 0.88;
+  return getFrozenLakeNormalizedRadiusSq(x, z) <= visibleIceRadiusSq && groundHeightAt(x, z) < FROZEN_LAKE_Y;
 }
 
 export function getSurfaceTypeAt(x: number, z: number): DrivingSurface {
