@@ -450,7 +450,7 @@ export default function SnowWorld({
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      if (composer && !isSoftwareGl && qualityRef.current !== 'low') {
+      if (composer) {
         composer.setSize(w, h);
       } else {
         renderer.setSize(w, h);
@@ -549,7 +549,7 @@ export default function SnowWorld({
         const nextPixelRatio = getRenderPixelRatio(lastAppliedQuality);
         const width = container.clientWidth || window.innerWidth;
         const height = container.clientHeight || window.innerHeight;
-        if (composer && !isSoftwareGl && lastAppliedQuality !== 'low') {
+        if (composer) {
           composer.setPixelRatio(nextPixelRatio);
         } else {
           renderer.setPixelRatio(nextPixelRatio);
