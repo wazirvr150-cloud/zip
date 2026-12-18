@@ -208,6 +208,10 @@ export default function HobbiesLodgePanel({
               {MUSIC_CORNER_DATA.description}
             </p>
 
+            <p className="text-xs text-[#8B8F96] rounded-lg border border-[#F4F1EA]/10 bg-[#0D1016] px-3 py-2">
+              Track list is a hand-curated selection. New channel uploads are not synced automatically yet; this selection is updated in the portfolio data.
+            </p>
+
             {/* Official Privacy-Enhanced YouTube Player (No Autoplay) */}
             {yt.configured && embedSrc ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
