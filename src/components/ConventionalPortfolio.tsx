@@ -1,4 +1,5 @@
-import { Compass } from 'lucide-react';
+import { useState } from 'react';
+import { Compass, Menu, X } from 'lucide-react';
 import { PORTFOLIO_PROFILE } from '../data/portfolioData';
 import AboutPanel from './panels/AboutPanel';
 import SkillsPanel from './panels/SkillsPanel';
@@ -22,6 +23,8 @@ export default function ConventionalPortfolio({
   onOpenCaseStudy,
   onOpenCaseStudyIndex,
 }: ConventionalPortfolioProps) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   return (
     <div className="min-h-screen bg-[#08090A] text-[#F4F1EA]">
       {/* Clean 3-Zone Top Bar Contract */}
@@ -64,6 +67,17 @@ export default function ConventionalPortfolio({
             </a>
           </nav>
 
+
+          <button
+            type="button"
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#F4F1EA]/15 text-[#F4F1EA]"
+            aria-label={mobileNavOpen ? 'Close portfolio navigation' : 'Open portfolio navigation'}
+            aria-expanded={mobileNavOpen}
+            aria-controls="mobile-portfolio-navigation"
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
           <div className="shrink-0">
             {webglAvailable ? (
               <button
@@ -84,6 +98,35 @@ export default function ConventionalPortfolio({
             )}
           </div>
         </div>
+        {mobileNavOpen && (
+          <nav
+            id="mobile-portfolio-navigation"
+            aria-label="Mobile portfolio sections"
+            className="md:hidden border-t border-[#F4F1EA]/10 bg-[#08090A]"
+          >
+            <div className="max-w-6xl mx-auto px-6 py-3 grid grid-cols-2 gap-2 text-sm text-[#B8BBC2]">
+              {[
+                ['About', '#about'],
+                ['Skills', '#skills'],
+                ['Experience', '#experience'],
+                ['Projects', '#projects'],
+                ['Hobbies', '#hobbies'],
+                ['Case Studies', '#case-studies'],
+                ['Credentials', '#credentials'],
+                ['Contact', '#contact'],
+              ].map(([label, href]) => (
+                <a
+                  key={href}
+                  href={href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg px-3 py-2.5 hover:bg-[#141821] hover:text-[#F4F1EA] focus-visible:outline-2 focus-visible:outline-[#2F5BEA]"
+                >
+                  {label}
+                </a>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       <main id="top" className="max-w-6xl mx-auto px-6 py-12 sm:py-16 space-y-24">
