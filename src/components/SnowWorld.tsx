@@ -252,7 +252,11 @@ export default function SnowWorld({
     }
 
     const renderFrame = () => {
-      renderFrame();
+      if (composer && !isSoftwareGl && qualityRef.current !== 'low') {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     };
 
     let vehicleState: VehicleState = createInitialVehicleState();
