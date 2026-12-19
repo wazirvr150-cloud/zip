@@ -7,7 +7,7 @@ import { createServer as createViteServer } from 'vite';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 const RECIPIENT_EMAIL = process.env.CONTACT_TO_EMAIL?.trim() || 'akurivarun@gmail.com';
