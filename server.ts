@@ -167,7 +167,6 @@ async function startServer(): Promise<void> {
         id,
         receivedAt,
         deliveryStatus,
-        recipientEmail: RECIPIENT_EMAIL,
       });
     } catch {
       res.status(502).json({
